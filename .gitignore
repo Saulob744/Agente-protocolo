@@ -1,0 +1,23 @@
+# Cofre de senhas e credenciais locais
+.env
+
+# Sessão persistente do navegador (contém cookies de login do SPIWeb)
+browser_profile/
+
+# Documentos temporários e relatórios gerados
+temp_pdfs/
+relatorios/
+*.pdf
+*.png
+
+# Ambiente virtual do Python
+venv/
+.venv/
+
+# Caches do Python
+__pycache__/
+*.pyc
+
+# Arquivos de IDE
+.vscode/
+.idea/
