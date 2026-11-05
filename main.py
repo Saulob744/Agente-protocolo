@@ -1,7 +1,7 @@
 from config.settings import settings
 from src.browser.session import get_browser_session
 from src.scraper.monitor import ProtocoloMonitor
-from src.ai.analyzer import ProtocoloAIAnalyzer  # <--- NOVO IMPORT
+from src.ai.analyzer import ProtocoloAIAnalyzer
 from src.utils.logger import get_logger
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
