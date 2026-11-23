@@ -11,7 +11,8 @@ class Settings(BaseSettings):
     SETOR_PROTOCOLO: str = "SESP/CTIC/SGD"
     # Configurações do Ollama
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "llama3.2"
+    OLLAMA_MODEL: str = "llama3.1-8b"
+    OLLAMA_NUM_CTX: int = 8192
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
