@@ -1,17 +1,23 @@
 import inspect
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from typing import Callable, Dict, List, Any
 from config.settings import settings
 from src.utils.logger import get_logger
+from src.utils.user_profile import obter_pasta_recurso
 
 logger = get_logger(__name__)
 
 
 def load_system_prompt() -> str:
     """Carrega as instruções gerais de identidade do agente (system_prompt.md)."""
-    prompt_path = os.path.join(os.path.dirname(__file__), "system_prompt.md")
+    prompt_path = obter_pasta_recurso(os.path.join("src", "agent", "system_prompt.md"))
+    if not os.path.exists(prompt_path):
+        prompt_path = os.path.join(os.path.dirname(__file__), "system_prompt.md")
+    logger.debug(f"[Debug] Carregando system prompt de: {prompt_path}")
     with open(prompt_path, "r", encoding="utf-8") as f:
         return f.read()
 
@@ -22,60 +28,84 @@ def load_system_prompt() -> str:
 def converter_funcao_em_tool(funcao: Callable) -> Dict[str, Any]:
     """
     Lê automaticamente o nome, os parâmetros e a docstring (dica em texto)
-    de uma função Python e monta o JSON que o Ollama entende como ferramenta.
+    de uma função Python e monta a ficha descritiva para o cérebro da IA.
     A IA NÃO vê o código interno da função — apenas o que sai daqui!
     """
     assinatura = inspect.signature(funcao)
-    descricao = inspect.getdoc(funcao) or "Sem descrição."
+    descricao = " ".join((inspect.getdoc(funcao) or "Sem descrição.").split())
 
-    propriedades = {}
+    parametros = {}
     obrigatorios = []
 
     for nome_param, param in assinatura.parameters.items():
-        propriedades[nome_param] = {
-            "type": "string",
-            "description": f"Parâmetro '{nome_param}'"
-        }
+        parametros[nome_param] = "texto (string)"
         if param.default is inspect.Parameter.empty:
             obrigatorios.append(nome_param)
 
+    logger.debug(f"[Debug Tool Registrada] {funcao.__name__}(obrigatorios={obrigatorios})")
     return {
-        "type": "function",
-        "function": {
-            "name": funcao.__name__,
-            "description": descricao,
-            "parameters": {
-                "type": "object",
-                "properties": propriedades,
-                "required": obrigatorios,
-            },
-        },
+        "nome": funcao.__name__,
+        "quando_usar": descricao,
+        "argumentos_esperados": parametros,
+        "obrigatorios": obrigatorios,
     }
+
+
+def montar_prompt_com_cardapio(cardapio_tools: List[Dict[str, Any]]) -> str:
+    """
+    Une as diretrizes do system_prompt.md com o cardápio JSON de ferramentas
+    e define o contrato estrito de resposta JSON (compatível com qualquer modelo GGUF/Ollama).
+    """
+    base = load_system_prompt()
+    cardapio_txt = json.dumps(cardapio_tools, ensure_ascii=False, indent=2)
+
+    contrato_json = f"""
+
+## FERRAMENTAS DISPONÍVEIS (SEU CARDÁPIO DE BOTÕES):
+{cardapio_txt}
+
+## FORMATO OBRIGATÓRIO DE RESPOSTA (JSON PURO):
+A cada passo, responda APENAS um único objeto JSON neste formato exato:
+{{
+  "pensamento": "Explique em 1 frase curta onde estamos e por que escolheu este próximo passo",
+  "acao": "nome_exato_da_ferramenta_ou_FINALIZAR",
+  "argumentos": {{}},
+  "resposta_final": "Preencha APENAS quando acao for FINALIZAR"
+}}
+"""
+    return base + contrato_json
 
 
 # =========================================================================
 # NÚCLEO 2: PONTE DE COMUNICAÇÃO PYTHON <-> OLLAMA (PORTA 11434)
 # =========================================================================
-def consultar_ollama(historico: List[Dict[str, Any]], cardapio_tools: List[Dict[str, Any]]) -> Dict[str, Any]:
+def consultar_ollama(historico: List[Dict[str, str]]) -> Dict[str, Any]:
     """
-    Envia o histórico de curto prazo + cardápio de ferramentas para o Ollama local
-    e devolve a decisão da IA (seja chamar uma tool ou encerrar com texto final).
+    Envia o histórico para o Ollama usando gramática JSON garantida ("format": "json"),
+    evitando falhas do parser 'peg-native' em modelos GGUF customizados.
     """
+    inicio = time.perf_counter()
     url_chat = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
+    opcoes_ollama = {
+        "temperature": 0.1,
+        "num_ctx": settings.OLLAMA_NUM_CTX,
+    }
+    if settings.OLLAMA_NUM_THREAD > 0:
+        opcoes_ollama["num_thread"] = settings.OLLAMA_NUM_THREAD
+
     payload = {
         "model": settings.OLLAMA_MODEL,
         "messages": historico,
-        "tools": cardapio_tools,
+        "format": "json",
         "stream": False,
-        "options": {
-            "temperature": 0.1,
-            "num_ctx": settings.OLLAMA_NUM_CTX,
-        },
+        "options": opcoes_ollama,
     }
 
     dados_json = json.dumps(payload).encode("utf-8")
+    logger.debug(
+        f"[Debug Ollama ->] POST {url_chat} | msgs_no_historico={len(historico)} | bytes={len(dados_json)}"
+    )
 
-    # ProxyHandler vazio garante que localhost:11434 nunca caia no proxy da rede SESP
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     requisicao = urllib.request.Request(
         url_chat,
@@ -83,130 +113,110 @@ def consultar_ollama(historico: List[Dict[str, Any]], cardapio_tools: List[Dict[
         headers={"Content-Type": "application/json"},
     )
 
-    with opener.open(requisicao, timeout=300) as resposta:
-        dados = json.loads(resposta.read().decode("utf-8"))
-        return dados.get("message", {})
+    try:
+        with opener.open(requisicao, timeout=300) as resposta:
+            dados = json.loads(resposta.read().decode("utf-8"))
+            conteudo_bruto = dados.get("message", {}).get("content", "{}").strip()
+            duracao = time.perf_counter() - inicio
+            logger.debug(f"[Debug Ollama <-] JSON recebido em {duracao:.2f}s: {conteudo_bruto}")
+            return json.loads(conteudo_bruto)
+    except urllib.error.HTTPError as e:
+        detalhe_ollama = ""
+        try:
+            detalhe_ollama = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            pass
+        logger.exception(
+            f"[ERRO DEBUG] Ollama retornou HTTP {e.code} em {url_chat} | Detalhe interno: {detalhe_ollama}"
+        )
+        raise
+    except json.JSONDecodeError as e:
+        logger.exception(f"[ERRO DEBUG] Resposta da IA não era JSON válido: {e}")
+        return {"pensamento": "Falha de formatação JSON", "acao": "observar_pagina_atual", "argumentos": {}}
+    except Exception as e:
+        logger.exception(f"[ERRO DEBUG] Falha na chamada consultar_ollama ({url_chat}): {e}")
+        raise
 
 
 # =========================================================================
 # NÚCLEO 3: O MAESTRO (LOOP AUTÔNOMO + GESTÃO DE MEMÓRIA CURTA)
 # =========================================================================
-def compactar_mapas_antigos(historico: List[Dict[str, Any]], nome_tool_tela: str = "observar_pagina_atual"):
+def compactar_mapas_antigos(historico: List[Dict[str, str]]):
     """
     Evita que o histórico fique gigante: quando um novo mapa de tela chega,
-    substitui mapas de telas passadas por um aviso curto de 1 linha.
+    substitui mapas antigos por um aviso curto de 1 linha.
     """
+    compactados = 0
     for msg in historico:
-        if msg.get("role") == "tool" and msg.get("name") == nome_tool_tela:
-            msg["content"] = "[Mapa HTML antigo descartado — vale apenas a tela mais recente]"
+        if msg.get("role") == "user" and msg.get("content", "").startswith("[RESULTADO observar_pagina_atual]"):
+            msg["content"] = "[RESULTADO observar_pagina_atual]: (Mapa antigo descartado — vale a observação mais recente)"
+            compactados += 1
+    if compactados:
+        logger.debug(f"[Memória Curta] {compactados} mapa(s) antigo(s) compactado(s) no histórico.")
 
 
-def executar_loop_agente(objetivo_missao: str, lista_funcoes: List[Callable], max_passos: int = 20) -> str:
+def executar_loop_agente(objetivo_missao: str, lista_funcoes: List[Callable], max_passos: int = 35) -> str:
     """
     Ciclo principal do Agente:
-    1. Monta o histórico zerado desta execução;
-    2. Pergunta para a IA qual ferramenta usar;
+    1. Monta o histórico zerado desta execução com o cardápio de ferramentas;
+    2. Pergunta para a IA qual ferramenta usar (recebendo pensamento + ação em JSON);
     3. Executa a ferramenta escolhida e devolve a observação para o histórico;
-    4. Repete até a IA concluir o objetivo (sem chamar mais tools).
+    4. Repete até a IA responder "acao": "FINALIZAR".
     """
-    # Mapeia nome_da_funcao -> função real do Python, e gera o cardápio JSON para a IA
+    logger.info(f"=== Iniciando Loop Autônomo do Agente (max_passos={max_passos}) ===")
     mapa_execucao = {fn.__name__: fn for fn in lista_funcoes}
     cardapio_tools = [converter_funcao_em_tool(fn) for fn in lista_funcoes]
 
-    # Memória de Curto Prazo: nasce limpa a cada execução
-    historico: List[Dict[str, Any]] = [
-        {"role": "system", "content": load_system_prompt()},
+    historico: List[Dict[str, str]] = [
+        {"role": "system", "content": montar_prompt_com_cardapio(cardapio_tools)},
         {"role": "user", "content": objetivo_missao},
     ]
 
     for passo in range(1, max_passos + 1):
-        logger.info(f"[Passo {passo}/{max_passos}] Consultando cérebro ({settings.OLLAMA_MODEL})...")
-        mensagem_ia = consultar_ollama(historico, cardapio_tools)
-        historico.append(mensagem_ia)
+        logger.info(f"[Passo {passo}/{max_passos}] Aguardando decisão do cérebro ({settings.OLLAMA_MODEL})...")
+        decisao = consultar_ollama(historico)
 
-        chamadas_tools = mensagem_ia.get("tool_calls") or []
+        pensamento = decisao.get("pensamento", "")
+        nome_fn = str(decisao.get("acao") or "").strip()
+        argumentos = decisao.get("argumentos") or {}
+        if not isinstance(argumentos, dict):
+            argumentos = {}
 
-        # Se a IA não pediu mais nenhuma ferramenta, ela concluiu a missão!
-        if not chamadas_tools:
-            resposta_final = mensagem_ia.get("content", "").strip()
-            logger.info("[Missão Concluída] A IA encerrou o ciclo autônomo.")
-            return resposta_final
+        logger.info(f"  [Pensamento IA] {pensamento}")
+        historico.append({"role": "assistant", "content": json.dumps(decisao, ensure_ascii=False)})
 
-        # Executa cada ferramenta solicitada pela IA nesta volta
-        for chamada in chamadas_tools:
-            dados_fn = chamada.get("function", {})
-            nome_fn = dados_fn.get("name", "")
-            argumentos = dados_fn.get("arguments") or {}
+        # Condição de parada natural quando o Agente conclui tudo
+        if not nome_fn or nome_fn.upper() in ("FINALIZAR", "CONCLUIR", "FIM", "NONE"):
+            resposta_final = decisao.get("resposta_final") or pensamento or "Triagem concluída."
+            logger.info("[Missão Concluída] O Agente sinalizou FINALIZAR.")
+            return str(resposta_final)
 
-            logger.info(f"  -> IA escolheu a Tool: {nome_fn}({argumentos})")
+        logger.info(f"  -> [Ação IA] Executando Tool: {nome_fn}({argumentos})")
 
-            funcao_python = mapa_execucao.get(nome_fn)
-            if not funcao_python:
-                resultado_str = f"Erro: Ferramenta '{nome_fn}' não existe no cardápio."
-            else:
-                # Se vai observar uma nova tela, limpa os mapas antigos do histórico antes
-                if nome_fn == "observar_pagina_atual":
-                    compactar_mapas_antigos(historico)
-                try:
-                    resultado_str = str(funcao_python(**argumentos))
-                except Exception as e:
-                    resultado_str = f"Erro ao executar '{nome_fn}': {e}"
+        funcao_python = mapa_execucao.get(nome_fn)
+        if not funcao_python:
+            resultado_str = (
+                f"Erro: Ferramenta '{nome_fn}' não existe. Escolha apenas entre: {list(mapa_execucao.keys())} ou 'FINALIZAR'."
+            )
+            logger.warning(f"  <- {resultado_str}")
+        else:
+            if nome_fn == "observar_pagina_atual":
+                compactar_mapas_antigos(historico)
+            try:
+                resultado_str = str(funcao_python(**argumentos))
+            except Exception as e:
+                logger.exception(f"[ERRO DEBUG] Exceção ao executar tool '{nome_fn}': {e}")
+                resultado_str = f"Erro técnico ao executar '{nome_fn}': {e}"
 
-            logger.info(f"  <- Retorno da Tool: {resultado_str[:140]}...")
+        previa = resultado_str.replace("\n", " | ")[:180]
+        logger.info(f"  <- [Retorno Tool] {previa}...")
 
-            # Devolve a observação para o histórico da IA decidir o próximo passo
-            historico.append({
-                "role": "tool",
-                "name": nome_fn,
-                "content": resultado_str,
-            })
-
-    logger.warning("[Limite Atingido] O agente atingiu o número máximo de passos de segurança.")
-    return "Ciclo encerrado por limite máximo de passos."
-
-
-# =========================================================================
-# TESTE RÁPIDO DE COMUNICAÇÃO (SIMULAÇÃO SEM ABRIR NAVEGADOR)
-# =========================================================================
-if __name__ == "__main__":
-    estado_simulado = {"logado": False}
-
-    def observar_pagina_atual() -> str:
-        """
-        Olha para a página atual do navegador e retorna o mapa limpo do que está na tela.
-        Use SEMPRE que precisar saber em qual tela estamos ou quais protocolos existem.
-        """
-        if not estado_simulado["logado"]:
-            return "TELA ATUAL: Central de Segurança PR (Login). Campos visíveis: CPF, Senha. Status: Deslogado."
-        return (
-            "TELA ATUAL: Caixa SESP/CTIC/SGD | Aba: Protocolos no Local | "
-            "Protocolos novos pendentes: 267633118 | Outras abas já limpas."
+        historico.append(
+            {
+                "role": "user",
+                "content": f"[RESULTADO {nome_fn}]:\n{resultado_str}",
+            }
         )
 
-    def fazer_login_seguro() -> str:
-        """
-        Realiza o login automático no e-Protocolo usando as credenciais seguras do cofre (.env).
-        Use APENAS quando observar_pagina_atual indicar que estamos na tela de Login/Deslogado.
-        """
-        estado_simulado["logado"] = True
-        return "Sucesso: Login realizado via .env sem expor credenciais. Página redirecionada para o painel."
-
-    def analisar_protocolo_e_gerar_despacho(numero_protocolo: str) -> str:
-        """
-        Baixa o PDF do protocolo informado, analisa o pedido em sala separada e salva o resumo + pré-despacho.
-        ATENÇÃO: Só use DEPOIS de chamar observar_pagina_atual() e usar um número real visto na tela!
-        """
-        if not estado_simulado["logado"]:
-            return "Bloqueado: Você ainda está deslogado. Use observar_pagina_atual() e fazer_login_seguro() primeiro."
-        return f"OK: Protocolo {numero_protocolo} lido, resumo executivo e pré-despacho salvos em relatorios/."
-
-    resposta = executar_loop_agente(
-        objetivo_missao=(
-            "Observe onde estamos no sistema, faça login se estiver deslogado, "
-            "verifique novamente a página pós-login, analise os protocolos pendentes encontrados "
-            "e ao terminar me dê um resumo curto do que foi feito."
-        ),
-        lista_funcoes=[observar_pagina_atual, fazer_login_seguro, analisar_protocolo_e_gerar_despacho],
-        max_passos=8,
-    )
-    print("\n=== RESPOSTA FINAL DO AGENTE ===\n", resposta)
+    logger.warning(f"[Limite Atingido] O agente alcançou o teto de segurança de {max_passos} passos.")
+    return "Ciclo encerrado após atingir o limite máximo de passos configurados."

@@ -1,0 +1,360 @@
+import json
+import os
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+import urllib.request
+from config.settings import carregar_settings, settings
+from main import run_agent
+from src.utils.logger import get_logger
+from src.utils.user_profile import (
+    carregar_config_usuario,
+    carregar_credenciais_seguras,
+    perfil_usuario_configurado,
+    salvar_config_usuario,
+    salvar_credenciais_seguras,
+)
+
+logger = get_logger(__name__)
+
+
+def notificar_windows(titulo: str, mensagem: str) -> None:
+    """Exibe uma notificação nativa no canto da tela do Windows sem dependências extras."""
+    if os.name != "nt":
+        return
+    titulo_esc = titulo.replace("'", "''")
+    msg_esc = mensagem.replace("'", "''")
+    script_ps = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$n = New-Object System.Windows.Forms.NotifyIcon; "
+        "$n.Icon = [System.Drawing.SystemIcons]::Information; "
+        "$n.Visible = $true; "
+        f"$n.ShowBalloonTip(7000, '{titulo_esc}', '{msg_esc}', [System.Windows.Forms.ToolTipIcon]::Info); "
+        "Start-Sleep -Seconds 2; $n.Dispose()"
+    )
+    try:
+        subprocess.Popen(
+            ["powershell", "-WindowStyle", "Hidden", "-NoProfile", "-Command", script_ps],
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except Exception as e:
+        logger.debug(f"[Notificação] Falha ao exibir alerta do Windows: {e}")
+
+
+def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
+    """Verifica se o servidor Ollama está acessível e lista os modelos disponíveis."""
+    url = f"{base_url.rstrip('/')}/api/tags"
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url, timeout=5) as resp:
+            dados = json.loads(resp.read().decode("utf-8"))
+        modelos = [m.get("name", "") for m in dados.get("models", []) if m.get("name")]
+        if not modelos:
+            return True, "Ollama ativo, mas nenhum modelo baixado. Rode: ollama pull llama3.1-8b"
+        return True, f"Ollama ativo! Modelos disponíveis: {', '.join(modelos)}"
+    except Exception as e:
+        return False, f"Ollama não respondeu em {base_url}. Certifique-se de que o Ollama está aberto. ({e})"
+
+
+class AgenteProtocoloApp:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("Agente de Triagem — e-Protocolo PR")
+        self.root.resizable(False, False)
+        self.root.configure(bg="#F4F6F9")
+
+        self.style = ttk.Style()
+        try:
+            self.style.theme_use("clam")
+        except Exception:
+            pass
+        self._configurar_estilos()
+
+        if perfil_usuario_configurado():
+            self._mostrar_popup_diario()
+        else:
+            self._mostrar_tela_configuracao(primeira_vez=True)
+
+    def _configurar_estilos(self):
+        self.style.configure("Card.TFrame", background="#FFFFFF")
+        self.style.configure("Bg.TFrame", background="#F4F6F9")
+        self.style.configure("Titulo.TLabel", background="#FFFFFF", foreground="#1B2A4A", font=("Segoe UI", 12, "bold"))
+        self.style.configure("Sub.TLabel", background="#FFFFFF", foreground="#4A5568", font=("Segoe UI", 9))
+        self.style.configure("Campo.TLabel", background="#FFFFFF", foreground="#2D3748", font=("Segoe UI", 9, "bold"))
+        self.style.configure("Primario.TButton", font=("Segoe UI", 9, "bold"), padding=(10, 7))
+        self.style.configure("Secundario.TButton", font=("Segoe UI", 9), padding=(8, 6))
+
+    def _centralizar_janela(self, largura: int, altura: int, discreto_canto: bool = False):
+        self.root.update_idletasks()
+        tela_w = self.root.winfo_screenwidth()
+        tela_h = self.root.winfo_screenheight()
+        if discreto_canto:
+            x = max(20, tela_w - largura - 30)
+            y = max(20, tela_h - altura - 70)
+        else:
+            x = (tela_w - largura) // 2
+            y = (tela_h - altura) // 2
+        self.root.geometry(f"{largura}x{altura}+{x}+{y}")
+
+    def _limpar_tela(self):
+        for w in self.root.winfo_children():
+            w.destroy()
+
+    # =====================================================================
+    # TELA 1: CONFIGURAÇÃO INICIAL / CREDENCIAIS + MODELO WORD
+    # =====================================================================
+    def _mostrar_tela_configuracao(self, primeira_vez: bool = False):
+        self._limpar_tela()
+        self._centralizar_janela(500, 470, discreto_canto=False)
+
+        usuario_atual, senha_atual = carregar_credenciais_seguras()
+        cfg_atual = carregar_config_usuario()
+
+        container = ttk.Frame(self.root, style="Card.TFrame", padding=20)
+        container.pack(fill="both", expand=True, padx=14, pady=14)
+
+        titulo = "Configuração Inicial — e-Protocolo" if primeira_vez else "Configurações do Usuário"
+        ttk.Label(container, text=titulo, style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(
+            container,
+            text="Suas credenciais são criptografadas com segurança nativa do Windows (DPAPI).",
+            style="Sub.TLabel",
+        ).pack(anchor="w", pady=(2, 12))
+
+        var_cpf = tk.StringVar(value=usuario_atual or settings.USUARIO_PROTOCOLO)
+        var_senha = tk.StringVar(value=senha_atual or settings.SENHA_PROTOCOLO)
+        var_setor = tk.StringVar(value=str(cfg_atual.get("SETOR_PROTOCOLO") or settings.SETOR_PROTOCOLO))
+        var_modelo_ia = tk.StringVar(value=str(cfg_atual.get("OLLAMA_MODEL") or settings.OLLAMA_MODEL))
+        var_threads = tk.StringVar(value=str(cfg_atual.get("OLLAMA_NUM_THREAD") or settings.OLLAMA_NUM_THREAD))
+        var_docx = tk.StringVar(value=str(cfg_atual.get("CAMINHO_MODELO_USUARIO") or ""))
+
+        def adicionar_campo(rotulo: str, var: tk.StringVar, secreto: bool = False):
+            ttk.Label(container, text=rotulo, style="Campo.TLabel").pack(anchor="w", pady=(6, 2))
+            entry = ttk.Entry(container, textvariable=var, show="*" if secreto else "", width=58)
+            entry.pack(fill="x")
+            return entry
+
+        adicionar_campo("CPF / Usuário do e-Protocolo:", var_cpf)
+        adicionar_campo("Senha do e-Protocolo:", var_senha, secreto=True)
+        adicionar_campo("Setor / Subdivisão (ex: SESP/CTIC/SGD):", var_setor)
+
+        linha_ia = ttk.Frame(container, style="Card.TFrame")
+        linha_ia.pack(fill="x", pady=(8, 2))
+        col_esq = ttk.Frame(linha_ia, style="Card.TFrame")
+        col_esq.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Label(col_esq, text="Modelo Ollama:", style="Campo.TLabel").pack(anchor="w")
+        ttk.Entry(col_esq, textvariable=var_modelo_ia).pack(fill="x")
+
+        col_dir = ttk.Frame(linha_ia, style="Card.TFrame")
+        col_dir.pack(side="left", width=120)
+        ttk.Label(col_dir, text="Limite CPU (threads):", style="Campo.TLabel").pack(anchor="w")
+        ttk.Entry(col_dir, textvariable=var_threads, width=12).pack(fill="x")
+
+        ttk.Label(
+            container,
+            text="Modelo de Despacho Word (.docx) personalizado (opcional — deixe vazio p/ usar o padrão):",
+            style="Campo.TLabel",
+        ).pack(anchor="w", pady=(10, 2))
+
+        linha_docx = ttk.Frame(container, style="Card.TFrame")
+        linha_docx.pack(fill="x")
+        ttk.Entry(linha_docx, textvariable=var_docx).pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        def escolher_docx():
+            arq = filedialog.askopenfilename(
+                title="Selecione seu modelo de despacho (.docx)",
+                filetypes=[("Documentos Word", "*.docx")],
+            )
+            if arq:
+                var_docx.set(arq)
+
+        ttk.Button(linha_docx, text="Procurar...", style="Secundario.TButton", command=escolher_docx).pack(side="right")
+
+        lbl_status_ollama = ttk.Label(container, text="", style="Sub.TLabel", wraplength=440)
+        lbl_status_ollama.pack(anchor="w", pady=(8, 4))
+
+        def testar_ollama():
+            ok, msg = verificar_ollama_local(settings.OLLAMA_BASE_URL)
+            lbl_status_ollama.configure(text=msg, foreground="#1E7E34" if ok else "#C53030")
+
+        def salvar_e_continuar():
+            cpf = var_cpf.get().strip()
+            senha = var_senha.get()
+            setor = var_setor.get().strip()
+            if not cpf or not senha or not setor:
+                messagebox.showwarning("Campos obrigatórios", "Preencha CPF, Senha e Setor para continuar.")
+                return
+            try:
+                threads_int = max(1, int(var_threads.get().strip() or "4"))
+            except ValueError:
+                threads_int = 4
+
+            salvar_credenciais_seguras(cpf, senha)
+            salvar_config_usuario(
+                setor=setor,
+                modelo_docx_origem=var_docx.get().strip() or None,
+                ollama_model=var_modelo_ia.get().strip() or "llama3.1-8b",
+                ollama_num_thread=threads_int,
+                headless=True,
+            )
+
+            # Atualiza o objeto settings na memória imediatamente
+            novas = carregar_settings()
+            for campo in novas.model_fields:
+                setattr(settings, campo, getattr(novas, campo))
+
+            messagebox.showinfo("Salvo", "Configurações salvas com segurança no seu perfil Windows!")
+            self._mostrar_popup_diario()
+
+        botoes = ttk.Frame(container, style="Card.TFrame")
+        botoes.pack(fill="x", pady=(12, 0))
+        ttk.Button(botoes, text="Testar Ollama", style="Secundario.TButton", command=testar_ollama).pack(side="left")
+        if not primeira_vez:
+            ttk.Button(
+                botoes, text="Voltar", style="Secundario.TButton", command=self._mostrar_popup_diario
+            ).pack(side="left", padx=6)
+        ttk.Button(botoes, text="Salvar e Continuar", style="Primario.TButton", command=salvar_e_continuar).pack(
+            side="right"
+        )
+
+    # =====================================================================
+    # TELA 2: POP-UP DISCRETO DE INICIALIZAÇÃO (3 OPÇÕES)
+    # =====================================================================
+    def _mostrar_popup_diario(self):
+        self._limpar_tela()
+        self._centralizar_janela(420, 270, discreto_canto=True)
+
+        container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
+        container.pack(fill="both", expand=True, padx=12, pady=12)
+
+        ttk.Label(container, text="Agente de Triagem — e-Protocolo", style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(
+            container,
+            text=f"Setor ativo: {settings.SETOR_PROTOCOLO}\nDeseja verificar suas pendências em segundo plano agora?",
+            style="Sub.TLabel",
+        ).pack(anchor="w", pady=(4, 14))
+
+        ttk.Button(
+            container,
+            text="⚡ Resumo Rápido (apenas leitura e alertas)",
+            style="Primario.TButton",
+            command=lambda: self._iniciar_execucao(modo_rapido=True),
+        ).pack(fill="x", pady=3)
+
+        ttk.Button(
+            container,
+            text="📄 Análise Completa + Gerador de Despacho (.docx)",
+            style="Primario.TButton",
+            command=lambda: self._iniciar_execucao(modo_rapido=False),
+        ).pack(fill="x", pady=3)
+
+        rodape = ttk.Frame(container, style="Card.TFrame")
+        rodape.pack(fill="x", pady=(12, 0))
+        ttk.Button(
+            rodape,
+            text="⚙ Configurar",
+            style="Secundario.TButton",
+            command=lambda: self._mostrar_tela_configuracao(primeira_vez=False),
+        ).pack(side="left")
+        ttk.Button(rodape, text="Agora não", style="Secundario.TButton", command=self.root.destroy).pack(side="right")
+
+    # =====================================================================
+    # TELA 3: EXECUÇÃO EM SEGUNDO PLANO + NOTIFICAÇÃO FINAL
+    # =====================================================================
+    def _iniciar_execucao(self, modo_rapido: bool):
+        ok, msg_ollama = verificar_ollama_local(settings.OLLAMA_BASE_URL)
+        if not ok:
+            messagebox.showerror("Ollama Offline", msg_ollama)
+            return
+
+        self._limpar_tela()
+        self._centralizar_janela(420, 200, discreto_canto=True)
+
+        container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
+        container.pack(fill="both", expand=True, padx=12, pady=12)
+
+        modo_txt = "Resumo Rápido" if modo_rapido else "Análise Completa + Despacho (.docx)"
+        ttk.Label(container, text="Triagem em Segundo Plano", style="Titulo.TLabel").pack(anchor="w")
+        lbl_info = ttk.Label(
+            container,
+            text=f"Modo: {modo_txt}\nTrabalhando sem travar seu PC (CPU limitada a {settings.OLLAMA_NUM_THREAD} threads)...",
+            style="Sub.TLabel",
+        )
+        lbl_info.pack(anchor="w", pady=(6, 12))
+
+        barra = ttk.Progressbar(container, mode="indeterminate")
+        barra.pack(fill="x", pady=(0, 12))
+        barra.start(15)
+
+        ttk.Button(
+            container,
+            text="Minimizar para a Barra de Tarefas",
+            style="Secundario.TButton",
+            command=self.root.iconify,
+        ).pack(anchor="e")
+
+        def tarefa():
+            try:
+                caminho_painel = run_agent(modo_rapido=modo_rapido)
+                self.root.after(0, lambda: self._ao_concluir(caminho_painel, erro=None))
+            except Exception as e:
+                self.root.after(0, lambda: self._ao_concluir("", erro=str(e)))
+
+        threading.Thread(target=tarefa, daemon=True).start()
+
+    def _ao_concluir(self, caminho_painel: str, erro: str | None):
+        if erro:
+            notificar_windows("Agente e-Protocolo — Atenção", "Ocorreu um erro durante a triagem. Verifique os logs.")
+            messagebox.showerror("Erro na Triagem", f"Falha durante a execução:\n{erro}")
+            self._mostrar_popup_diario()
+            return
+
+        notificar_windows(
+            "Triagem e-Protocolo Concluída!",
+            "Seus resumos e despachos estão prontos na pasta de relatórios.",
+        )
+
+        self._limpar_tela()
+        self._centralizar_janela(430, 220, discreto_canto=True)
+        try:
+            self.root.deiconify()
+        except Exception:
+            pass
+
+        container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
+        container.pack(fill="both", expand=True, padx=12, pady=12)
+
+        ttk.Label(container, text="✅ Triagem Concluída!", style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(
+            container,
+            text="Os relatórios e minutas de despacho foram salvos com sucesso.",
+            style="Sub.TLabel",
+        ).pack(anchor="w", pady=(4, 14))
+
+        def abrir_painel():
+            if caminho_painel and os.path.exists(caminho_painel):
+                os.startfile(os.path.abspath(caminho_painel))
+
+        def abrir_pasta():
+            pasta = os.path.abspath(settings.PASTA_RELATORIOS)
+            os.makedirs(pasta, exist_ok=True)
+            os.startfile(pasta)
+
+        ttk.Button(container, text="📋 Abrir Painel Consolidado do Dia", style="Primario.TButton", command=abrir_painel).pack(
+            fill="x", pady=3
+        )
+        ttk.Button(container, text="📂 Abrir Pasta de Despachos (relatorios)", style="Secundario.TButton", command=abrir_pasta).pack(
+            fill="x", pady=3
+        )
+        ttk.Button(container, text="Fechar", style="Secundario.TButton", command=self.root.destroy).pack(
+            anchor="e", pady=(8, 0)
+        )
+
+    def iniciar(self):
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    app = AgenteProtocoloApp()
+    app.iniciar()

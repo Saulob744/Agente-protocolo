@@ -4,9 +4,10 @@
 # Sessão persistente do navegador (contém cookies de login do SPIWeb)
 browser_profile/
 
-# Documentos temporários e relatórios gerados
+# Documentos temporários, evidências de debug e relatórios gerados
 temp_pdfs/
 relatorios/
+logs_debug/
 *.pdf
 *.png
 
