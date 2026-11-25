@@ -8,7 +8,11 @@ import urllib.request
 from config.settings import carregar_settings, settings
 from main import run_agent
 from src.utils.logger import get_logger
-from src.utils.ollama_client import listar_modelos_ollama
+from src.utils.ollama_client import (
+    baixar_modelo_ollama,
+    garantir_ollama_ativo,
+    listar_modelos_ollama,
+)
 from src.utils.user_profile import (
     carregar_config_usuario,
     carregar_credenciais_seguras,
@@ -44,22 +48,18 @@ def notificar_windows(titulo: str, mensagem: str) -> None:
 
 
 def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
-    """Verifica se o servidor Ollama está acessível e possui pelo menos 1 modelo baixado."""
+    """Garante que o Ollama esteja ativo (iniciando 'ollama serve' se precisar) e checa modelos."""
+    ativo, msg_srv = garantir_ollama_ativo(base_url)
+    if not ativo:
+        return False, msg_srv
+
     modelos = listar_modelos_ollama(base_url)
     if modelos:
         return True, f"Ollama ativo! Modelos disponíveis: {', '.join(modelos)}"
-    # Testa se o servidor responde mesmo sem modelos
-    try:
-        url = f"{base_url.rstrip('/')}/api/tags"
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(url, timeout=5):
-            return (
-                False,
-                "Ollama está ligado, mas NÃO há nenhum modelo de IA instalado neste PC.\n"
-                "Peça para carregar o modelo (ex: ollama pull llama3.2:latest ou ollama create llama3.1-8b -f Modelfile_8b).",
-            )
-    except Exception as e:
-        return False, f"Ollama não respondeu em {base_url}. Certifique-se de que o Ollama está aberto. ({e})"
+    return (
+        False,
+        "SEM_MODELO",
+    )
 
 
 class AgenteProtocoloApp:
@@ -187,7 +187,17 @@ class AgenteProtocoloApp:
 
         def testar_ollama():
             ok, msg = verificar_ollama_local(settings.OLLAMA_BASE_URL)
+            if not ok and msg == "SEM_MODELO":
+                lbl_status_ollama.configure(
+                    text="Ollama ativo, mas sem nenhum modelo instalado. Clique em Salvar e ao iniciar ele baixa sozinho!",
+                    foreground="#B7791F",
+                )
+                return
             lbl_status_ollama.configure(text=msg, foreground="#1E7E34" if ok else "#C53030")
+            if ok:
+                novos_modelos = listar_modelos_ollama(settings.OLLAMA_BASE_URL)
+                if novos_modelos:
+                    combo_modelo.configure(values=novos_modelos)
 
         def salvar_e_continuar():
             cpf = var_cpf.get().strip()
@@ -271,11 +281,56 @@ class AgenteProtocoloApp:
         ttk.Button(rodape, text="Agora não", style="Secundario.TButton", command=self.root.destroy).pack(side="right")
 
     # =====================================================================
-    # TELA 3: EXECUÇÃO EM SEGUNDO PLANO + NOTIFICAÇÃO FINAL
+    # TELA 3: EXECUÇÃO EM SEGUNDO PLANO + DOWNLOAD AUTOMÁTICO + NOTIFICAÇÃO
     # =====================================================================
+    def _baixar_modelo_e_iniciar(self, modelo_alvo: str, modo_rapido: bool):
+        self._limpar_tela()
+        self._centralizar_janela(430, 200, discreto_canto=True)
+
+        container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
+        container.pack(fill="both", expand=True, padx=12, pady=12)
+
+        ttk.Label(container, text="Preparando Cérebro da IA...", style="Titulo.TLabel").pack(anchor="w")
+        lbl_dl = ttk.Label(
+            container,
+            text=f"Baixando modelo '{modelo_alvo}' no Ollama (apenas na 1ª vez)...",
+            style="Sub.TLabel",
+            wraplength=390,
+        )
+        lbl_dl.pack(anchor="w", pady=(6, 12))
+
+        barra = ttk.Progressbar(container, mode="indeterminate")
+        barra.pack(fill="x", pady=(0, 10))
+        barra.start(15)
+
+        def tarefa_download():
+            ok, msg = baixar_modelo_ollama(
+                settings.OLLAMA_BASE_URL,
+                modelo_alvo,
+                ao_atualizar=lambda st: self.root.after(0, lambda: lbl_dl.configure(text=f"{modelo_alvo}: {st}")),
+            )
+            if ok:
+                self.root.after(0, lambda: self._iniciar_execucao(modo_rapido=modo_rapido))
+            else:
+                self.root.after(0, lambda: (messagebox.showerror("Erro no Download", msg), self._mostrar_popup_diario()))
+
+        threading.Thread(target=tarefa_download, daemon=True).start()
+
     def _iniciar_execucao(self, modo_rapido: bool):
         ok, msg_ollama = verificar_ollama_local(settings.OLLAMA_BASE_URL)
         if not ok:
+            if msg_ollama == "SEM_MODELO":
+                modelo_padrao_dl = settings.OLLAMA_MODEL_RAPIDO if modo_rapido else settings.OLLAMA_MODEL
+                # Se o modelo configurado for customizado local, sugere baixar o oficial leve llama3.2:latest
+                if modelo_padrao_dl == "llama3.1-8b":
+                    modelo_padrao_dl = "llama3.2:latest"
+                if messagebox.askyesno(
+                    "Modelo de IA não encontrado",
+                    f"O Ollama está ativo, mas ainda não tem nenhum modelo instalado.\n\n"
+                    f"Deseja baixar automaticamente o modelo '{modelo_padrao_dl}' (~2 GB) agora?",
+                ):
+                    self._baixar_modelo_e_iniciar(modelo_padrao_dl, modo_rapido)
+                return
             messagebox.showerror("Ollama Offline", msg_ollama)
             return
 
