@@ -44,7 +44,7 @@ def notificar_windows(titulo: str, mensagem: str) -> None:
 
 
 def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
-    """Verifica se o servidor Ollama está acessível e lista os modelos disponíveis."""
+    """Verifica se o servidor Ollama está acessível e possui pelo menos 1 modelo baixado."""
     modelos = listar_modelos_ollama(base_url)
     if modelos:
         return True, f"Ollama ativo! Modelos disponíveis: {', '.join(modelos)}"
@@ -53,7 +53,11 @@ def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
         url = f"{base_url.rstrip('/')}/api/tags"
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(url, timeout=5):
-            return True, "Ollama ativo, mas nenhum modelo baixado. Rode: ollama pull llama3.1:8b"
+            return (
+                False,
+                "Ollama está ligado, mas NÃO há nenhum modelo de IA instalado neste PC.\n"
+                "Peça para carregar o modelo (ex: ollama pull llama3.2:latest ou ollama create llama3.1-8b -f Modelfile_8b).",
+            )
     except Exception as e:
         return False, f"Ollama não respondeu em {base_url}. Certifique-se de que o Ollama está aberto. ({e})"
 

@@ -113,27 +113,49 @@ def chamar_ollama_chat(
     if exigir_json:
         payload["format"] = "json"
 
-    def _enviar(corpo: Dict[str, Any]) -> str:
+    def _enviar(url_destino: str, corpo: Dict[str, Any], eh_generate: bool = False) -> str:
         dados_json = json.dumps(corpo).encode("utf-8")
         req = urllib.request.Request(
-            url_chat,
+            url_destino,
             data=dados_json,
             headers={"Content-Type": "application/json"},
         )
         resposta_raw = _abrir_requisicao(req, timeout=timeout)
         dados = json.loads(resposta_raw)
+        if eh_generate:
+            return dados.get("response", "").strip()
         return dados.get("message", {}).get("content", "").strip()
 
     try:
-        conteudo = _enviar(payload)
+        conteudo = _enviar(url_chat, payload)
         logger.debug(f"[Ollama] Resposta ({modelo_real}) em {time.perf_counter() - inicio:.2f}s.")
         return conteudo
     except urllib.error.HTTPError as e:
         detalhe = e.read().decode("utf-8", errors="replace")
-        # Fallback para versões bem antigas do Ollama que não aceitam format='json' no /api/chat
+        # Fallback 1: versões antigas do Ollama sem parâmetro format='json'
         if exigir_json and e.code in (400, 422, 500) and "format" in detalhe.lower():
             logger.warning("[Ollama] Servidor não aceitou format='json'; reenviando em modo texto compatível...")
             payload.pop("format", None)
-            return _enviar(payload)
+            return _enviar(url_chat, payload)
+
+        # Fallback 2: se /api/chat retornou 404 de rota (versão muito antiga), tenta /api/generate
+        if e.code == 404 and "model" not in detalhe.lower():
+            logger.warning("[Ollama] Rota /api/chat retornou 404; tentando rota legada /api/generate...")
+            prompt_unico = "\n\n".join(f"[{m['role'].upper()}]\n{m['content']}" for m in messages)
+            payload_gen: Dict[str, Any] = {
+                "model": modelo_real,
+                "prompt": prompt_unico,
+                "stream": False,
+                "options": opcoes,
+            }
+            url_gen = f"{base_url.rstrip('/')}/api/generate"
+            return _enviar(url_gen, payload_gen, eh_generate=True)
+
+        if e.code == 404:
+            raise RuntimeError(
+                f"Modelo '{modelo_real}' não encontrado no Ollama (HTTP 404). "
+                f"Detalhe: {detalhe}. Verifique com 'ollama list' se há um modelo instalado."
+            ) from e
+
         logger.exception(f"[ERRO DEBUG] Ollama HTTP {e.code} em {url_chat} | Detalhe: {detalhe}")
         raise
