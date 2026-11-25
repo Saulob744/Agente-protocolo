@@ -1,10 +1,18 @@
 param(
-    [string]$PythonExe = "C:\Users\saulo.borges\Downloads\automacao\.venv\Scripts\python.exe"
+    [string]$PythonExe = ""
 )
 
 $ErrorActionPreference = "Stop"
 $Raiz = Split-Path -Parent $PSScriptRoot
 Set-Location $Raiz
+
+if (-not $PythonExe) {
+    if (Test-Path "$Raiz\.venv\Scripts\python.exe") {
+        $PythonExe = "$Raiz\.venv\Scripts\python.exe"
+    } else {
+        $PythonExe = "python"
+    }
+}
 
 Write-Host "=== Gerando executavel AgenteProtocolo.exe ===" -ForegroundColor Cyan
 

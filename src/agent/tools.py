@@ -99,7 +99,7 @@ def criar_ferramentas_eprotocolo(
             ja_vistos = 0
             for reg in registros:
                 num = reg["protocolo_limpo"]
-                if analyzer.ja_foi_analisado(num, reg.get("data_envio", "")):
+                if analyzer.ja_foi_analisado(num, reg.get("data_envio", ""), exigir_docx=gerar_docx):
                     ja_vistos += 1
                     continue
                 reg["origem_aba"] = "Minhas Pendências"
@@ -144,7 +144,7 @@ def criar_ferramentas_eprotocolo(
             ja_vistos = 0
             for reg in registros:
                 num = reg["protocolo_limpo"]
-                if analyzer.ja_foi_analisado(num, reg.get("data_envio", "")):
+                if analyzer.ja_foi_analisado(num, reg.get("data_envio", ""), exigir_docx=gerar_docx):
                     ja_vistos += 1
                     continue
                 reg["origem_aba"] = "Protocolos no Local (Sem Responsável)"
@@ -204,6 +204,19 @@ def criar_ferramentas_eprotocolo(
         modo = metadados.get("tipo_fluxo", "GERAR_DESPACHO")
 
         try:
+            # Se o usuário pediu Despacho (.docx) e o protocolo já tem resumo válido sem nova movimentação,
+            # gera o .docx direto em segundos sem precisar baixar PDF nem rechamar o Ollama!
+            if gerar_docx and modo != "ALERTA_ASSINATURA":
+                docx_aproveitado = analyzer.gerar_docx_de_resumo_existente(numero_limpo, metadados=metadados)
+                if docx_aproveitado:
+                    estado["concluidos_sessao"].add(numero_limpo)
+                    retorno = (
+                        f"Sucesso (resumo já existente aproveitado): Despacho Word gerado em '{docx_aproveitado}'.\n"
+                        f"{_resumo_pendencias_restantes()}"
+                    )
+                    logger.debug(f"[Tool <- Saída] processar_protocolo: {retorno}")
+                    return retorno
+
             texto_pdf = monitor.analisar_protocolo_especifico(numero_limpo)
             if not texto_pdf:
                 estado["concluidos_sessao"].add(numero_limpo)

@@ -40,30 +40,164 @@ class ProtocoloAIAnalyzer:
             logger.warning(f"[Memória] Falha ao ler {self.caminho_indice}, recriando: {e}")
             return {}
 
-    def ja_foi_analisado(self, numero_protocolo: str, data_envio: str = "") -> bool:
+    def ja_foi_analisado(
+        self,
+        numero_protocolo: str,
+        data_envio: str = "",
+        exigir_docx: bool = False,
+    ) -> bool:
         numero_limpo = re.sub(r"\D", "", numero_protocolo)
         indice = self.carregar_indice()
         registro = indice.get(numero_limpo)
         if not registro:
             return False
-        # Se a data de envio na tabela mudou, significa que houve novo despacho -> reanalisar!
+
+        # Se a data de envio na tabela mudou, significa que houve novo despacho -> reanalisar tudo!
         if data_envio and registro.get("data_envio") and registro.get("data_envio") != data_envio:
             logger.debug(f"[Memória] Protocolo {numero_limpo} teve nova movimentação ({data_envio}).")
             return False
-        caminho_salvo = registro.get("arquivo", "")
-        return bool(caminho_salvo and os.path.exists(caminho_salvo))
 
-    def salvar_no_indice(self, numero_limpo: str, modo: str, data_envio: str, caminho_arquivo: str) -> None:
+        caminho_md = registro.get("arquivo_md") or registro.get("arquivo", "")
+        if not (caminho_md and os.path.exists(caminho_md)):
+            return False
+
+        # Se o usuário pediu Análise Completa + Despacho (.docx), só considera concluído se o .docx já existir
+        if exigir_docx and registro.get("modo") != "ALERTA_ASSINATURA":
+            caminho_docx = registro.get("arquivo_docx", "")
+            if not caminho_docx and str(registro.get("arquivo", "")).lower().endswith(".docx"):
+                caminho_docx = registro.get("arquivo", "")
+            if not (caminho_docx and os.path.exists(caminho_docx)):
+                logger.debug(f"[Memória] Protocolo {numero_limpo} já tem resumo, mas ainda falta gerar o .docx.")
+                return False
+
+        return True
+
+    def salvar_no_indice(
+        self,
+        numero_limpo: str,
+        modo: str,
+        data_envio: str,
+        caminho_md: str,
+        caminho_docx: str = "",
+        dados_estruturados: Optional[Dict[str, str]] = None,
+    ) -> None:
         indice = self.carregar_indice()
-        indice[numero_limpo] = {
+        registro: Dict[str, object] = {
             "modo": modo,
             "data_envio": data_envio,
             "analisado_em": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "arquivo": caminho_arquivo,
+            "arquivo": caminho_docx or caminho_md,
+            "arquivo_md": caminho_md,
+            "arquivo_docx": caminho_docx,
         }
+        if dados_estruturados:
+            registro["dados_estruturados"] = dados_estruturados
+        indice[numero_limpo] = registro
         with open(self.caminho_indice, "w", encoding="utf-8") as f:
             json.dump(indice, f, ensure_ascii=False, indent=2)
-        logger.debug(f"[Memória] Protocolo {numero_limpo} gravado no índice permanente.")
+        logger.debug(f"[Memória] Protocolo {numero_limpo} gravado no índice permanente (docx={bool(caminho_docx)}).")
+
+    def _extrair_campos_de_markdown(self, caminho_md: str) -> Optional[Dict[str, str]]:
+        """Lê assunto, resumo_breve e corpo_resposta de um resumo_*.md já salvo."""
+        if not os.path.exists(caminho_md):
+            return None
+        try:
+            with open(caminho_md, "r", encoding="utf-8") as f:
+                texto = f.read()
+
+            m_assunto = re.search(r"-\s*\*\*Assunto Principal:\*\*\s*(.+)", texto)
+            m_resumo = re.search(
+                r"##\s*📝\s*Resumo Breve\s*\r?\n([\s\S]*?)(?=\r?\n##\s*✍️\s*Corpo do Despacho)",
+                texto,
+            )
+            m_corpo = re.search(r"##\s*✍️\s*Corpo do Despacho\s*\r?\n([\s\S]*)$", texto)
+
+            assunto = m_assunto.group(1).strip() if m_assunto else ""
+            resumo_breve = m_resumo.group(1).strip() if m_resumo else ""
+            corpo_resposta = m_corpo.group(1).strip() if m_corpo else ""
+
+            if not (assunto and resumo_breve and corpo_resposta):
+                return None
+            return {
+                "assunto": assunto,
+                "resumo_breve": resumo_breve,
+                "corpo_resposta": corpo_resposta,
+            }
+        except Exception as e:
+            logger.debug(f"[Memória] Falha ao extrair campos de {caminho_md}: {e}")
+            return None
+
+    def gerar_docx_de_resumo_existente(
+        self,
+        numero_protocolo: str,
+        metadados: Optional[Dict[str, str]] = None,
+    ) -> str:
+        """
+        Se o protocolo já foi resumido anteriormente (e não teve nova movimentação),
+        aproveita os dados já extraídos para gerar o .docx em segundos sem rebaixar PDF nem chamar a IA.
+        """
+        numero_limpo = re.sub(r"\D", "", numero_protocolo)
+        metadados = metadados or {}
+        protocolo_formatado = metadados.get("protocolo", numero_protocolo)
+        data_envio = metadados.get("data_envio", "")
+
+        indice = self.carregar_indice()
+        registro = indice.get(numero_limpo)
+        if not registro or registro.get("modo") == "ALERTA_ASSINATURA":
+            return ""
+        if data_envio and registro.get("data_envio") and registro.get("data_envio") != data_envio:
+            return ""
+
+        caminho_md = registro.get("arquivo_md") or os.path.join(self.pasta_relatorios, f"resumo_{numero_limpo}.md")
+        dados = registro.get("dados_estruturados") or self._extrair_campos_de_markdown(caminho_md)
+        if not dados:
+            return ""
+
+        try:
+            caminho_docx = gerar_despacho_docx(
+                numero_protocolo=protocolo_formatado,
+                assunto=dados["assunto"],
+                resumo_breve=dados["resumo_breve"],
+                corpo_resposta=dados["corpo_resposta"],
+                caminho_modelo=self.caminho_modelo_docx,
+                pasta_saida=self.pasta_relatorios,
+            )
+        except FileNotFoundError as e:
+            logger.warning(f"[DOCX] Modelo Word não encontrado ao aproveitar resumo: {e}")
+            return ""
+
+        # Atualiza a linha do arquivo .md apontando o .docx recém-criado
+        if os.path.exists(caminho_md):
+            with open(caminho_md, "r", encoding="utf-8") as f:
+                conteudo_md = f.read()
+            conteudo_atualizado = re.sub(
+                r"(-\s*\*\*Documento Word Gerado:\*\*\s*)`[^`]*`",
+                rf"\1`{caminho_docx}`",
+                conteudo_md,
+            )
+            with open(caminho_md, "w", encoding="utf-8") as f:
+                f.write(conteudo_atualizado)
+        else:
+            conteudo_atualizado = ""
+
+        self.salvar_no_indice(
+            numero_limpo=numero_limpo,
+            modo=registro.get("modo", "GERAR_DESPACHO"),
+            data_envio=data_envio or registro.get("data_envio", ""),
+            caminho_md=caminho_md,
+            caminho_docx=caminho_docx,
+            dados_estruturados=dados,
+        )
+        self.resultados_sessao.append(
+            {
+                "numero": protocolo_formatado,
+                "modo": registro.get("modo", "GERAR_DESPACHO"),
+                "arquivo": caminho_docx,
+                "conteudo": conteudo_atualizado,
+            }
+        )
+        logger.info(f"[Aproveitamento Rápido] Despacho .docx gerado sem rechamar IA -> {caminho_docx}")
+        return caminho_docx
 
     # =====================================================================
     # SALA SEPARADA DE ANÁLISE (GERAR_DESPACHO vs ALERTA_ASSINATURA)
@@ -162,6 +296,7 @@ Regras rígidas:
                 timeout=600,
             )
 
+            dados_estruturados = None
             caminho_docx = ""
             if modo == "ALERTA_ASSINATURA":
                 conteudo_resumo = conteudo_bruto
@@ -199,6 +334,11 @@ Regras rígidas:
                     str(dados_ia.get("corpo_resposta") or "").strip(),
                 )
                 corpo_resposta = f"{proximo_numero}. {resposta_limpa}" if resposta_limpa else ""
+                dados_estruturados = {
+                    "assunto": assunto,
+                    "resumo_breve": resumo_breve,
+                    "corpo_resposta": corpo_resposta,
+                }
 
                 if gerar_docx:
                     try:
@@ -234,7 +374,9 @@ Regras rígidas:
                 numero_limpo=numero_limpo,
                 modo=modo,
                 data_envio=metadados.get("data_envio", ""),
-                caminho_arquivo=caminho_docx or caminho_relatorio,
+                caminho_md=caminho_relatorio,
+                caminho_docx=caminho_docx,
+                dados_estruturados=dados_estruturados,
             )
             self.resultados_sessao.append(
                 {
