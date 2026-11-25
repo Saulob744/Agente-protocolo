@@ -301,7 +301,24 @@ Regras rígidas:
             if modo == "ALERTA_ASSINATURA":
                 conteudo_resumo = conteudo_bruto
             else:
-                dados_ia = extrair_json_seguro(conteudo_bruto)
+                try:
+                    dados_ia = extrair_json_seguro(conteudo_bruto)
+                except json.JSONDecodeError:
+                    logger.warning(
+                        f"[IA Fallback] Modelo '{modelo_em_uso}' não retornou JSON válido para {numero_limpo}; "
+                        "aproveitando texto bruto da resposta."
+                    )
+                    dados_ia = {
+                        "grau_atencao": "AÇÃO TÉCNICA",
+                        "interessado": metadados.get("interessado", "N/I"),
+                        "assunto": metadados.get("detalhamento") or f"Análise do Protocolo {protocolo_formatado}",
+                        "resumo_passos": [
+                            f"Protocolo {protocolo_formatado} encaminhado por {metadados.get('interessado', 'origem não informada')}.",
+                            f"Assunto registrado na caixa: {metadados.get('detalhamento') or 'Ver corpo abaixo'}.",
+                        ],
+                        "corpo_resposta": conteudo_bruto or "Análise concluída sem texto estruturado.",
+                        "destino_sugerido": "Verificar encaminhamento",
+                    }
                 assunto = str(dados_ia.get("assunto") or "Assunto não identificado").strip()
                 grau_atencao = str(dados_ia.get("grau_atencao") or "AÇÃO TÉCNICA").strip()
                 interessado = str(dados_ia.get("interessado") or metadados.get("interessado", "N/I")).strip()

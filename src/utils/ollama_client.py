@@ -41,7 +41,7 @@ def resolver_modelo_disponivel(base_url: str, modelo_preferido: str) -> str:
     if modelo_preferido in instalados:
         return modelo_preferido
 
-    # Normaliza hífen vs dois-pontos e :latest
+    # Normaliza hífen vs dois-pontos e :latest; se não bater, escolhe qualquer modelo instalado
     pref_norm = modelo_preferido.replace("-", ":").lower()
     for m in instalados:
         m_norm = m.replace("-", ":").lower()
@@ -49,8 +49,15 @@ def resolver_modelo_disponivel(base_url: str, modelo_preferido: str) -> str:
             logger.info(f"[Ollama] Modelo '{modelo_preferido}' mapeado automaticamente para '{m}'.")
             return m
 
+    # Fallback final: pega qualquer modelo disponível (mesmo 1B/3B menor) para nunca falhar por 404
+    for familia in ("llama3.1", "qwen2.5", "llama3.2", "llama3", "gemma", "mistral", "phi"):
+        for m in instalados:
+            if familia in m.lower():
+                logger.warning(f"[Ollama Fallback] Usando modelo disponível '{m}' no lugar de '{modelo_preferido}'.")
+                return m
+
     logger.warning(
-        f"[Ollama] Modelo '{modelo_preferido}' não encontrado em {instalados}. Usando '{instalados[0]}'."
+        f"[Ollama Fallback] Modelo '{modelo_preferido}' não encontrado em {instalados}. Usando '{instalados[0]}'."
     )
     return instalados[0]
 
