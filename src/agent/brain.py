@@ -7,6 +7,7 @@ import urllib.request
 from typing import Callable, Dict, List, Any
 from config.settings import settings
 from src.utils.logger import get_logger
+from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
 from src.utils.user_profile import obter_pasta_recurso
 
 logger = get_logger(__name__)
@@ -81,61 +82,24 @@ A cada passo, responda APENAS um único objeto JSON neste formato exato:
 # =========================================================================
 def consultar_ollama(historico: List[Dict[str, str]]) -> Dict[str, Any]:
     """
-    Envia o histórico para o Ollama usando gramática JSON garantida ("format": "json"),
-    evitando falhas do parser 'peg-native' em modelos GGUF customizados.
+    Envia o histórico para o Ollama local usando o cliente compatível com qualquer versão,
+    garantindo extração segura do JSON de decisão.
     """
-    inicio = time.perf_counter()
-    url_chat = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
-    opcoes_ollama = {
-        "temperature": 0.1,
-        "num_ctx": settings.OLLAMA_NUM_CTX,
-    }
-    if settings.OLLAMA_NUM_THREAD > 0:
-        opcoes_ollama["num_thread"] = settings.OLLAMA_NUM_THREAD
-
-    payload = {
-        "model": settings.OLLAMA_MODEL,
-        "messages": historico,
-        "format": "json",
-        "stream": False,
-        "options": opcoes_ollama,
-    }
-
-    dados_json = json.dumps(payload).encode("utf-8")
-    logger.debug(
-        f"[Debug Ollama ->] POST {url_chat} | msgs_no_historico={len(historico)} | bytes={len(dados_json)}"
-    )
-
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    requisicao = urllib.request.Request(
-        url_chat,
-        data=dados_json,
-        headers={"Content-Type": "application/json"},
-    )
-
     try:
-        with opener.open(requisicao, timeout=300) as resposta:
-            dados = json.loads(resposta.read().decode("utf-8"))
-            conteudo_bruto = dados.get("message", {}).get("content", "{}").strip()
-            duracao = time.perf_counter() - inicio
-            logger.debug(f"[Debug Ollama <-] JSON recebido em {duracao:.2f}s: {conteudo_bruto}")
-            return json.loads(conteudo_bruto)
-    except urllib.error.HTTPError as e:
-        detalhe_ollama = ""
-        try:
-            detalhe_ollama = e.read().decode("utf-8", errors="replace")
-        except Exception:
-            pass
-        logger.exception(
-            f"[ERRO DEBUG] Ollama retornou HTTP {e.code} em {url_chat} | Detalhe interno: {detalhe_ollama}"
+        conteudo_bruto = chamar_ollama_chat(
+            base_url=settings.OLLAMA_BASE_URL,
+            modelo=settings.OLLAMA_MODEL,
+            messages=historico,
+            num_ctx=settings.OLLAMA_NUM_CTX,
+            num_thread=settings.OLLAMA_NUM_THREAD,
+            exigir_json=True,
+            timeout=300,
         )
-        raise
+        logger.debug(f"[Debug Ollama <-] JSON recebido: {conteudo_bruto}")
+        return extrair_json_seguro(conteudo_bruto)
     except json.JSONDecodeError as e:
         logger.exception(f"[ERRO DEBUG] Resposta da IA não era JSON válido: {e}")
         return {"pensamento": "Falha de formatação JSON", "acao": "observar_pagina_atual", "argumentos": {}}
-    except Exception as e:
-        logger.exception(f"[ERRO DEBUG] Falha na chamada consultar_ollama ({url_chat}): {e}")
-        raise
 
 
 # =========================================================================

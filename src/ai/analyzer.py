@@ -9,6 +9,7 @@ from typing import Dict, Optional
 from config.settings import settings
 from src.utils.doc_generator import gerar_despacho_docx
 from src.utils.logger import get_logger
+from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
 
 logger = get_logger(__name__)
 
@@ -138,54 +139,34 @@ Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente 
 
 Regras rígidas:
 - Em "resumo_passos", escreva no mínimo 2 e no máximo 4 itens curtos e diretos ao ponto (não coloque números na frente do texto, pois o sistema numera automaticamente).- Seja estritamente factual e nunca invente informações que não constem no documento."""
-        opcoes_ollama = {
-            "temperature": 0.1,
-            "num_ctx": settings.OLLAMA_NUM_CTX,
-        }
-        if settings.OLLAMA_NUM_THREAD > 0:
-            opcoes_ollama["num_thread"] = settings.OLLAMA_NUM_THREAD
-
         modelo_em_uso = modelo_override or self.model
-        payload = {
-            "model": modelo_em_uso,
-            "messages": [
-                {"role": "system", "content": prompt_sistema},
-                {
-                    "role": "user",
-                    "content": f"Metadados da caixa:\n{contexto_tabela}\n\nTexto extraído do PDF:\n{trecho_seguro}",
-                },
-            ],
-            "stream": False,
-            "options": opcoes_ollama,
-        }
-
-        # Ativa JSON garantido apenas no modo GERAR_DESPACHO
-        if modo != "ALERTA_ASSINATURA":
-            payload["format"] = "json"
-
-        url_chat = f"{self.base_url}/api/chat"
-        dados_json = json.dumps(payload).encode("utf-8")
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        requisicao = urllib.request.Request(
-            url_chat,
-            data=dados_json,
-            headers={"Content-Type": "application/json"},
-        )
+        mensagens = [
+            {"role": "system", "content": prompt_sistema},
+            {
+                "role": "user",
+                "content": f"Metadados da caixa:\n{contexto_tabela}\n\nTexto extraído do PDF:\n{trecho_seguro}",
+            },
+        ]
 
         try:
             logger.info(
-                f"[IA Sala Separada] Enviando protocolo {numero_limpo} ({modo}) ao Ollama ({self.model})..."
+                f"[IA Sala Separada] Enviando protocolo {numero_limpo} ({modo}) ao Ollama ({modelo_em_uso})..."
             )
-            with opener.open(requisicao, timeout=600) as resposta:
-                status_http = resposta.status
-                resposta_json = json.loads(resposta.read().decode("utf-8"))
-                conteudo_bruto = resposta_json.get("message", {}).get("content", "").strip()
+            conteudo_bruto = chamar_ollama_chat(
+                base_url=self.base_url,
+                modelo=modelo_em_uso,
+                messages=mensagens,
+                num_ctx=settings.OLLAMA_NUM_CTX,
+                num_thread=settings.OLLAMA_NUM_THREAD,
+                exigir_json=(modo != "ALERTA_ASSINATURA"),
+                timeout=600,
+            )
 
             caminho_docx = ""
             if modo == "ALERTA_ASSINATURA":
                 conteudo_resumo = conteudo_bruto
             else:
-                dados_ia = json.loads(conteudo_bruto)
+                dados_ia = extrair_json_seguro(conteudo_bruto)
                 assunto = str(dados_ia.get("assunto") or "Assunto não identificado").strip()
                 grau_atencao = str(dados_ia.get("grau_atencao") or "AÇÃO TÉCNICA").strip()
                 interessado = str(dados_ia.get("interessado") or metadados.get("interessado", "N/I")).strip()
@@ -265,7 +246,7 @@ Regras rígidas:
             )
 
             logger.info(
-                f"[OK] Análise ({modo}) concluída (HTTP {status_http}) em {time.perf_counter() - inicio:.2f}s -> {caminho_docx or caminho_relatorio}"
+                f"[OK] Análise ({modo}) concluída em {time.perf_counter() - inicio:.2f}s -> {caminho_docx or caminho_relatorio}"
             )
             return caminho_docx or caminho_relatorio
 

@@ -8,6 +8,7 @@ import urllib.request
 from config.settings import carregar_settings, settings
 from main import run_agent
 from src.utils.logger import get_logger
+from src.utils.ollama_client import listar_modelos_ollama
 from src.utils.user_profile import (
     carregar_config_usuario,
     carregar_credenciais_seguras,
@@ -44,15 +45,15 @@ def notificar_windows(titulo: str, mensagem: str) -> None:
 
 def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
     """Verifica se o servidor Ollama está acessível e lista os modelos disponíveis."""
-    url = f"{base_url.rstrip('/')}/api/tags"
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(url, timeout=5) as resp:
-            dados = json.loads(resp.read().decode("utf-8"))
-        modelos = [m.get("name", "") for m in dados.get("models", []) if m.get("name")]
-        if not modelos:
-            return True, "Ollama ativo, mas nenhum modelo baixado. Rode: ollama pull llama3.1-8b"
+    modelos = listar_modelos_ollama(base_url)
+    if modelos:
         return True, f"Ollama ativo! Modelos disponíveis: {', '.join(modelos)}"
+    # Testa se o servidor responde mesmo sem modelos
+    try:
+        url = f"{base_url.rstrip('/')}/api/tags"
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(url, timeout=5):
+            return True, "Ollama ativo, mas nenhum modelo baixado. Rode: ollama pull llama3.1:8b"
     except Exception as e:
         return False, f"Ollama não respondeu em {base_url}. Certifique-se de que o Ollama está aberto. ({e})"
 
@@ -144,7 +145,13 @@ class AgenteProtocoloApp:
         col_esq = ttk.Frame(linha_ia, style="Card.TFrame")
         col_esq.pack(side="left", fill="x", expand=True, padx=(0, 8))
         ttk.Label(col_esq, text="Modelo Ollama:", style="Campo.TLabel").pack(anchor="w")
-        ttk.Entry(col_esq, textvariable=var_modelo_ia).pack(fill="x")
+        modelos_detectados = listar_modelos_ollama(settings.OLLAMA_BASE_URL) or [
+            "llama3.1:8b",
+            "llama3.1-8b",
+            "llama3.2:latest",
+        ]
+        combo_modelo = ttk.Combobox(col_esq, textvariable=var_modelo_ia, values=modelos_detectados)
+        combo_modelo.pack(fill="x")
 
         col_dir = ttk.Frame(linha_ia, style="Card.TFrame")
         col_dir.pack(side="left", width=120)
