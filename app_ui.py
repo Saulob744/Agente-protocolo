@@ -153,8 +153,8 @@ class AgenteProtocoloApp:
         combo_modelo = ttk.Combobox(col_esq, textvariable=var_modelo_ia, values=modelos_detectados)
         combo_modelo.pack(fill="x")
 
-        col_dir = ttk.Frame(linha_ia, style="Card.TFrame")
-        col_dir.pack(side="left", width=120)
+        col_dir = ttk.Frame(linha_ia, style="Card.TFrame", width=120)
+        col_dir.pack(side="left")
         ttk.Label(col_dir, text="Limite CPU (threads):", style="Campo.TLabel").pack(anchor="w")
         ttk.Entry(col_dir, textvariable=var_threads, width=12).pack(fill="x")
 
