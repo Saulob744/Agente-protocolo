@@ -448,7 +448,7 @@ class ProtocoloMonitor:
 
         try:
             logger.info(f"--- Abrindo Protocolo {numero_limpo} em aba auxiliar ---")
-            aba_detalhe.goto(url_direta, wait_until="domcontentloaded")
+            aba_detalhe.goto(url_direta, wait_until="domcontentloaded", timeout=60000)
             aba_detalhe.wait_for_timeout(1500)
 
             botao_download = aba_detalhe.locator("img[src*='icon_download.svg']").first
