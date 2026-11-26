@@ -7,6 +7,7 @@ import urllib.request
 from datetime import datetime
 from typing import Dict, Optional
 from config.settings import settings
+from src.ai.learner import buscar_exemplos_parecidos
 from src.utils.doc_generator import gerar_despacho_docx
 from src.utils.logger import get_logger
 from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
@@ -252,27 +253,44 @@ Sua missão é gerar APENAS um alerta rápido e claro no seguinte formato Markdo
 
 Seja estritamente fiel aos fatos do documento."""
         else:
+            # Busca até 2 precedentes aprendidos do setor para guiar decisão e estilo da resposta
+            precedentes = buscar_exemplos_parecidos(
+                texto_protocolo=trecho_seguro,
+                assunto_tabela=metadados.get("detalhamento", ""),
+                top_k=2,
+            )
+            bloco_precedentes = ""
+            if precedentes:
+                partes_prec = ["\n\n=== PRECEDENTES REAIS APRENDIDOS DO SETOR (USE COMO REFERÊNCIA) ==="]
+                for idx_p, p in enumerate(precedentes, start=1):
+                    partes_prec.append(
+                        f"[Precedente {idx_p} - {p.get('tema', '')} ({p.get('tipo_decisao', '')})]\n"
+                        f"- Pedido/Gatilho: {p.get('gatilho_pedido', '')}\n"
+                        f"- Condição: {p.get('condicao_decisao', '')}\n"
+                        f"- Padrão de Resposta: {p.get('padrao_resposta', '')}"
+                    )
+                bloco_precedentes = "\n\n".join(partes_prec)
+                logger.info(
+                    f"[RAG] {len(precedentes)} precedente(s) injetado(s) no prompt de {numero_limpo}: "
+                    f"{[p.get('tema') for p in precedentes]}"
+                )
+
             prompt_sistema = f"""Você é um analista sênior de administração pública no sistema e-Protocolo do Estado do Paraná, atuando no setor {settings.SETOR_PROTOCOLO}.
-Analise o texto extraído do protocolo com foco em duas coisas:
-1) Reconstruir rapidamente a linha do tempo (apenas os 3 a 5 fatos mais relevantes).
-2) Identificar exatamente o que foi solicitado no ÚLTIMO despacho/encaminhamento que enviou o protocolo para a nossa caixa ({settings.SETOR_PROTOCOLO}) e redigir a resposta direta a esse pedido.
+Analise o texto extraído do protocolo, avalie o que o ÚLTIMO despacho solicitou ao nosso setor e redija a resposta administrativa mais adequada (atendendo, devolvendo se faltar algum dado/documento, ou encaminhando para o setor competente).{bloco_precedentes}
 
 Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente estas chaves:
 {{
   "grau_atencao": "URGENTE ou AÇÃO TÉCNICA ou APENAS CIÊNCIA",
   "interessado": "Nome do órgão ou servidor solicitante",
   "assunto": "Síntese objetiva do assunto principal em 1 frase curta (sem prefixo 'Assunto:')",
-  "resumo_passos": [
-    "Primeiro acontecimento relevante (como o protocolo surgiu e quem solicitou, em 1 ou 2 frases curtas).",
-    "Segundo acontecimento relevante (principais encaminhamentos ou despachos intermediários).",
-    "Último acontecimento (quem enviou o protocolo para nossa caixa e o que pediu especificamente)."
-  ],
-  "corpo_resposta": "Resposta formal e objetiva do setor {settings.SETOR_PROTOCOLO} atendendo diretamente ao que foi solicitado no ÚLTIMO despacho/movimentação. Use linguagem administrativa padrão do Estado do Paraná. NÃO inclua cabeçalho, número de protocolo, 'Respeitosamente' nem assinaturas. Se faltar algum dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO].",
+  "resumo_breve": "Síntese objetiva e natural do contexto e do último pedido feito ao setor (em 1 parágrafo ou tópicos curtos, conforme a necessidade do caso).",
+  "corpo_resposta": "Despacho de resposta adequado ao caso (atendimento, devolução por pendência ou encaminhamento) no padrão formal do Estado do Paraná. NÃO inclua cabeçalho, número de protocolo nem assinaturas. Se faltar algum dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO].",
   "destino_sugerido": "Órgão/setor para onde o processo deve seguir ou arquivamento/ciência"
 }}
 
-Regras rígidas:
-- Em "resumo_passos", escreva no mínimo 2 e no máximo 4 itens curtos e diretos ao ponto (não coloque números na frente do texto, pois o sistema numera automaticamente).- Seja estritamente factual e nunca invente informações que não constem no documento."""
+Regras:
+- Se houver precedentes aprendidos acima, espelhe a lógica de decisão (inclusive devolvendo caso falte informação) e o estilo de escrita deles.
+- Seja estritamente factual e nunca invente informações ausentes no documento."""
         modelo_em_uso = modelo_override or self.model
         mensagens = [
             {"role": "system", "content": prompt_sistema},

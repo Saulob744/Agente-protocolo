@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 import urllib.request
 from config.settings import carregar_settings, settings
 from main import run_agent
+from src.ai.learner import executar_aprendizado_setores
 from src.utils.logger import get_logger
 from src.utils.ollama_client import (
     baixar_modelo_ollama,
@@ -244,7 +245,7 @@ class AgenteProtocoloApp:
     # =====================================================================
     def _mostrar_popup_diario(self):
         self._limpar_tela()
-        self._centralizar_janela(420, 270, discreto_canto=True)
+        self._centralizar_janela(430, 315, discreto_canto=True)
 
         container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
         container.pack(fill="both", expand=True, padx=12, pady=12)
@@ -252,9 +253,9 @@ class AgenteProtocoloApp:
         ttk.Label(container, text="Agente de Triagem — e-Protocolo", style="Titulo.TLabel").pack(anchor="w")
         ttk.Label(
             container,
-            text=f"Setor ativo: {settings.SETOR_PROTOCOLO}\nDeseja verificar suas pendências em segundo plano agora?",
+            text=f"Setor ativo: {settings.SETOR_PROTOCOLO}\nEscolha como o agente deve atuar agora:",
             style="Sub.TLabel",
-        ).pack(anchor="w", pady=(4, 14))
+        ).pack(anchor="w", pady=(4, 12))
 
         ttk.Button(
             container,
@@ -268,6 +269,13 @@ class AgenteProtocoloApp:
             text="📄 Análise Completa + Gerador de Despacho (.docx)",
             style="Primario.TButton",
             command=lambda: self._iniciar_execucao(modo_rapido=False),
+        ).pack(fill="x", pady=3)
+
+        ttk.Button(
+            container,
+            text="🎓 Modo Aprendizado (Varrer Caixas e Aprender Respostas)",
+            style="Secundario.TButton",
+            command=self._iniciar_aprendizado,
         ).pack(fill="x", pady=3)
 
         rodape = ttk.Frame(container, style="Card.TFrame")
@@ -369,17 +377,68 @@ class AgenteProtocoloApp:
 
         threading.Thread(target=tarefa, daemon=True).start()
 
-    def _ao_concluir(self, caminho_painel: str, erro: str | None):
+    def _iniciar_aprendizado(self):
+        ok, msg_ollama = verificar_ollama_local(settings.OLLAMA_BASE_URL)
+        if not ok:
+            if msg_ollama == "SEM_MODELO":
+                modelo_padrao_dl = "llama3.2:latest" if settings.OLLAMA_MODEL == "llama3.1-8b" else settings.OLLAMA_MODEL
+                if messagebox.askyesno(
+                    "Modelo de IA não encontrado",
+                    f"O Ollama está ativo, mas ainda não tem nenhum modelo instalado.\n\n"
+                    f"Deseja baixar automaticamente o modelo '{modelo_padrao_dl}' (~2 GB) agora?",
+                ):
+                    self._baixar_modelo_e_iniciar(modelo_padrao_dl, modo_rapido=False)
+                return
+            messagebox.showerror("Ollama Offline", msg_ollama)
+            return
+
+        self._limpar_tela()
+        self._centralizar_janela(430, 210, discreto_canto=True)
+
+        container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
+        container.pack(fill="both", expand=True, padx=12, pady=12)
+
+        ttk.Label(container, text="🎓 Modo Aprendizado em Execução", style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(
+            container,
+            text="Varrendo as caixas do setor por amostragem de assuntos...\nOs PDFs são lidos em memória e apagados após a extração.",
+            style="Sub.TLabel",
+        ).pack(anchor="w", pady=(6, 12))
+
+        barra = ttk.Progressbar(container, mode="indeterminate")
+        barra.pack(fill="x", pady=(0, 12))
+        barra.start(15)
+
+        ttk.Button(
+            container,
+            text="Minimizar para a Barra de Tarefas",
+            style="Secundario.TButton",
+            command=self.root.iconify,
+        ).pack(anchor="e")
+
+        def tarefa_aprender():
+            try:
+                caminho_regras = executar_aprendizado_setores(max_por_tema=2)
+                self.root.after(0, lambda: self._ao_concluir(caminho_regras, erro=None, aprendizado=True))
+            except Exception as e:
+                self.root.after(0, lambda: self._ao_concluir("", erro=str(e), aprendizado=True))
+
+        threading.Thread(target=tarefa_aprender, daemon=True).start()
+
+    def _ao_concluir(self, caminho_painel: str, erro: str | None, aprendizado: bool = False):
         if erro:
             notificar_windows("Agente e-Protocolo — Atenção", "Ocorreu um erro durante a triagem. Verifique os logs.")
             messagebox.showerror("Erro na Triagem", f"Falha durante a execução:\n{erro}")
             self._mostrar_popup_diario()
             return
 
-        notificar_windows(
-            "Triagem e-Protocolo Concluída!",
-            "Seus resumos e despachos estão prontos na pasta de relatórios.",
+        titulo_notif = "Aprendizado Concluído!" if aprendizado else "Triagem e-Protocolo Concluída!"
+        msg_notif = (
+            "Base de conhecimento e regras aprendidas atualizadas!"
+            if aprendizado
+            else "Seus resumos e despachos estão prontos na pasta de relatórios."
         )
+        notificar_windows(titulo_notif, msg_notif)
 
         self._limpar_tela()
         self._centralizar_janela(430, 220, discreto_canto=True)
@@ -391,12 +450,14 @@ class AgenteProtocoloApp:
         container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
         container.pack(fill="both", expand=True, padx=12, pady=12)
 
-        ttk.Label(container, text="✅ Triagem Concluída!", style="Titulo.TLabel").pack(anchor="w")
-        ttk.Label(
-            container,
-            text="Os relatórios e minutas de despacho foram salvos com sucesso.",
-            style="Sub.TLabel",
-        ).pack(anchor="w", pady=(4, 14))
+        titulo_tela = "🎓 Aprendizado Concluído!" if aprendizado else "✅ Triagem Concluída!"
+        sub_tela = (
+            "As regras aprendidas foram salvas e já serão usadas nos próximos despachos."
+            if aprendizado
+            else "Os relatórios e minutas de despacho foram salvos com sucesso."
+        )
+        ttk.Label(container, text=titulo_tela, style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(container, text=sub_tela, style="Sub.TLabel").pack(anchor="w", pady=(4, 14))
 
         def abrir_painel():
             if caminho_painel and os.path.exists(caminho_painel):

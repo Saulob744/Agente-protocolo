@@ -99,6 +99,7 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
             tipo_fluxo: tipoFluxo,
             status_assinatura: statusAssinatura,
             interessado: mapaColunas["interessado"] || "",
+            palavra_chave: mapaColunas["palavra-chave"] || "",
             local_atual: mapaColunas["local atual"] || mapaColunas["órgão de cadastro"] || "",
             data_envio: mapaColunas["data de envio"] || mapaColunas["enviado em"] || "",
             dias_no_local: mapaColunas["dias no local"] || "",
@@ -274,18 +275,19 @@ class ProtocoloMonitor:
             salvar_evidencia_debug(self.page, "erro_aba_pendencias", salvar_html=True)
             raise
 
-    def preparar_caixa_de_trabalho(self):
+    def preparar_caixa_de_trabalho(self, setor_alvo: Optional[str] = None):
         """
         Abre a aba 'Protocolos no Local' (#div_protocolos), seleciona a subdivisão
-        configurada em SETOR_PROTOCOLO (#codLocal) e clica em Pesquisar (#botaoPesquisar).
+        informada (ou SETOR_PROTOCOLO por padrão) em #codLocal e clica em Pesquisar (#botaoPesquisar).
         """
         inicio = time.perf_counter()
-        logger.debug(f"[Debug Entrada] preparar_caixa_de_trabalho | Setor alvo: {settings.SETOR_PROTOCOLO}")
+        alvo = (setor_alvo or settings.SETOR_PROTOCOLO).strip()
+        logger.debug(f"[Debug Entrada] preparar_caixa_de_trabalho | Setor alvo: {alvo}")
         if "centralautenticacao" in self.page.url:
             raise RuntimeError("Sessão deslogada. Execute fazer_login_seguro antes de ler Protocolos no Local.")
 
         try:
-            logger.info("--- Preparando aba 'Protocolos no Local' (#div_protocolos) ---")
+            logger.info(f"--- Preparando aba 'Protocolos no Local' (#div_protocolos) para {alvo} ---")
             aba_local = self.page.locator("a[href='#div_protocolos'], a[data-bs-target='#div_protocolos']").first
             aba_local.scroll_into_view_if_needed()
             aba_local.click(force=True)
@@ -300,7 +302,6 @@ class ProtocoloMonitor:
             )
             logger.debug(f"[Filtro Setor] Opções em #codLocal: {opcoes_disponiveis}")
 
-            alvo = settings.SETOR_PROTOCOLO.strip()
             sigla_curta = alvo.split(" - ")[0].strip()
 
             opcao_escolhida = None
@@ -336,6 +337,57 @@ class ProtocoloMonitor:
             salvar_evidencia_debug(self.page, "erro_preparar_caixa_local", salvar_html=True)
             raise
 
+    def listar_caixas_disponiveis(self) -> List[Dict[str, str]]:
+        """
+        Lê todas as caixas de setor disponíveis no seletor #codLocal da aba 'Protocolos no Local'.
+        """
+        logger.debug("[Debug Entrada] listar_caixas_disponiveis")
+        aba_local = self.page.locator("a[href='#div_protocolos'], a[data-bs-target='#div_protocolos']").first
+        aba_local.scroll_into_view_if_needed()
+        aba_local.click(force=True)
+        self.page.wait_for_timeout(1000)
+
+        select_local = self.page.locator("#codLocal")
+        select_local.wait_for(state="attached", timeout=10000)
+        opcoes = select_local.evaluate(
+            "el => Array.from(el.options).filter(o => o.value.trim() !== '').map(o => ({value: o.value.trim(), text: o.text.trim()}))"
+        )
+        logger.info(f"[Caixas Disponíveis] {len(opcoes)} caixas encontradas em #codLocal: {[o['value'] for o in opcoes]}")
+        return opcoes
+
+    def listar_todos_protocolos_caixa(self, setor_alvo: str) -> List[Dict[str, str]]:
+        """
+        Usado no Modo Aprendizado: seleciona a caixa informada e extrai TODOS os protocolos
+        da tabela (com ou sem responsável), além da Palavra-Chave para deduplicação de assuntos.
+        """
+        inicio = time.perf_counter()
+        logger.debug(f"[Debug Entrada] listar_todos_protocolos_caixa(setor={setor_alvo})")
+        try:
+            self.preparar_caixa_de_trabalho(setor_alvo=setor_alvo)
+            if settings.DEBUG_MODE:
+                salvar_evidencia_debug(self.page, f"aprendizado_caixa_{setor_alvo}", salvar_html=True)
+
+            registros = self.page.evaluate(
+                JS_EXTRAIR_TABELA_PROTOCOLOS,
+                {
+                    "seletorContainer": "#div_protocolos",
+                    "seletorTabela": "#tabela_protocolos_local",
+                    "exigirSemResponsavel": False,
+                    "verificarAssinatura": False,
+                },
+            )
+            # Anexa também a palavra-chave extraída se disponível no DOM
+            for r in registros:
+                r["caixa_setor"] = setor_alvo
+            logger.info(
+                f"[Aprendizado Caixa {setor_alvo}] {len(registros)} protocolos totais encontrados em {time.perf_counter() - inicio:.2f}s."
+            )
+            return registros
+        except Exception as e:
+            logger.exception(f"[ERRO DEBUG] Falha em listar_todos_protocolos_caixa({setor_alvo}): {e}")
+            salvar_evidencia_debug(self.page, f"erro_aprendizado_{setor_alvo}", salvar_html=True)
+            raise
+
     def listar_protocolos_no_local(self) -> List[Dict[str, str]]:
         """
         Filtra a caixa 'Protocolos no Local' pelo setor do usuário e extrai APENAS
@@ -369,14 +421,22 @@ class ProtocoloMonitor:
     # =====================================================================
     # 3. DOWNLOAD EM ABA AUXILIAR + CORTE INTELIGENTE DO PDF (COMEÇO + FIM)
     # =====================================================================
-    def analisar_protocolo_especifico(self, numero_protocolo: str) -> Optional[str]:
+    def analisar_protocolo_especifico(
+        self,
+        numero_protocolo: str,
+        paginas_inicio: int = 2,
+        paginas_fim: int = 4,
+        apagar_pdf_apos: bool = False,
+    ) -> Optional[str]:
         """
         Abre o protocolo em uma aba auxiliar temporária (preservando a tabela principal intacta),
         baixa o PDF completo via icon_download.svg e retorna o texto estratégico extraído.
         """
         inicio = time.perf_counter()
         numero_limpo = re.sub(r"\D", "", numero_protocolo)
-        logger.debug(f"[Debug Entrada] analisar_protocolo_especifico(numero={numero_limpo})")
+        logger.debug(
+            f"[Debug Entrada] analisar_protocolo_especifico(numero={numero_limpo}, apagar_apos={apagar_pdf_apos})"
+        )
 
         url_direta = (
             "https://www.eprotocolo.pr.gov.br/spiweb/consultarProtocoloDigital.do"
@@ -412,7 +472,18 @@ class ProtocoloMonitor:
             aba_detalhe.close()
             logger.debug(f"[Aba Auxiliar] Fechada para o protocolo {numero_limpo}. Aba principal preservada.")
 
-        return self.extrair_texto_pdf(caminho_arquivo)
+        texto = self.extrair_texto_pdf(
+            caminho_arquivo,
+            paginas_inicio=paginas_inicio,
+            paginas_fim=paginas_fim,
+        )
+        if apagar_pdf_apos and os.path.exists(caminho_arquivo):
+            try:
+                os.remove(caminho_arquivo)
+                logger.debug(f"[Limpeza] PDF temporário removido após leitura: {caminho_arquivo}")
+            except Exception as e:
+                logger.debug(f"[Limpeza] Não foi possível remover {caminho_arquivo}: {e}")
+        return texto
 
     def extrair_texto_pdf(self, caminho_arquivo: str, paginas_inicio: int = 2, paginas_fim: int = 4) -> str:
         """
