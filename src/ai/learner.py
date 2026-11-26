@@ -131,6 +131,55 @@ def selecionar_amostras_diversificadas(
     return selecionados
 
 
+def _limpar_ruido_eprotocolo(texto: str) -> str:
+    """
+    Remove carimbos repetitivos de assinatura digital e cabeçalhos/rodapés do e-Protocolo
+    para que a IA foque exclusivamente no conteúdo real dos pedidos e despachos.
+    """
+    if not texto:
+        return ""
+    padroes_ruido = [
+        r"(?im)^.*Assinatura\s+Avan[çc]ada\s+realizada\s+por:.*$",
+        r"(?im)^.*ASSINAT(?:URA|A)\s+AVAN[ÇC]ADA\s+REALIZADA\s+POR:.*$",
+        r"(?im)^.*Inserido\s+ao\s+protocolo\s+[\d.-]+\s+por:.*$",
+        r"(?im)^.*Documento\s+assinado\s+nos\s+termos\s+do\s+Art\.\s*38.*$",
+        r"(?im)^.*autenticidade\s+deste\s+documento\s+pode\s+ser\s+validada.*$",
+        r"(?im)^.*https?://www\.eprotocolo\.pr\.gov\.br/spiweb/validarDocumento.*$",
+        r"(?im)^.*O\s+sistema\s+eProtocolo\s+certifica,?\s+que\s+o\s+usu[áa]rio.*$",
+        r"(?im)^.*Demais\s+assinaturas\s+na\s+folha.*$",
+    ]
+    limpo = texto
+    for padrao in padroes_ruido:
+        limpo = re.sub(padrao, "", limpo)
+    limpo = re.sub(r"\n{3,}", "\n\n", limpo)
+    return limpo.strip()
+
+
+def _resultado_aprendizado_valido(dados: Optional[Dict[str, Any]]) -> bool:
+    """Rejeita respostas em que um modelo pequeno ecou placeholders do prompt ou carimbos."""
+    if not isinstance(dados, dict) or not dados.get("tem_conteudo_util"):
+        return False
+
+    tema = str(dados.get("tema", "")).strip()
+    gatilho = str(dados.get("gatilho_pedido", "")).strip()
+    padrao = str(dados.get("padrao_resposta", "")).strip()
+
+    if len(tema) < 3 or len(gatilho) < 10 or len(padrao) < 20:
+        return False
+
+    trechos_proibidos = [
+        "nome curto da categoria",
+        "o que foi solicitado no despacho anterior",
+        "texto/estrutura real de como o servidor",
+        "condição observada para a decisão",
+        "decreto estadual nº 7304",
+        "validardocumento",
+        "não há conteúdo técnico real",
+    ]
+    tudo = f"{tema} {gatilho} {padrao}".lower()
+    return not any(p in tudo for p in trechos_proibidos)
+
+
 def extrair_conhecimento_do_pdf(texto_pdf: str, metadados: Dict[str, str]) -> Optional[Dict[str, Any]]:
     """
     Analisa os despachos reais de um protocolo para aprender a lógica:
@@ -141,22 +190,23 @@ def extrair_conhecimento_do_pdf(texto_pdf: str, metadados: Dict[str, str]) -> Op
     caixa = metadados.get("caixa_setor", "")
     logger.debug(f"[Aprendizado IA] Extraindo padrão de resposta do protocolo {numero} (caixa={caixa})...")
 
+    texto_limpo = _limpar_ruido_eprotocolo(texto_pdf)
+    if len(texto_limpo) < 80:
+        logger.debug(f"[Aprendizado IA] Protocolo {numero} sem texto útil após limpeza de carimbos.")
+        return None
+
     prompt_sistema = """Você é um analista observando protocolos reais do sistema e-Protocolo (PR) para aprender COMO os servidores respondem a cada tipo de demanda.
-Leia o histórico de despachos no texto abaixo e identifique se existe alguma resposta substantiva real dada por algum setor técnico (não apenas 'Ciente' ou 'Encaminhe-se' vazio).
+Leia o histórico de despachos no texto abaixo e identifique se existe alguma resposta técnica ou administrativa real dada por algum setor (não apenas 'Ciente' ou 'Encaminhe-se' vazio).
 
-Responda OBRIGATORIAMENTE em JSON válido com estas chaves:
-{
-  "tem_conteudo_util": true ou false,
-  "tema": "Nome curto da categoria (ex: Exclusão de VPN, Backup de pasta, Acesso a sistema, Contrato)",
-  "gatilho_pedido": "O que foi solicitado no despacho anterior (1 a 2 frases)",
-  "condicao_decisao": "Condição observada para a decisão (ex: lista completa informada | faltou matrícula/termo | demanda de outro setor)",
-  "tipo_decisao": "ATENDIDO ou DEVOLVIDO_ORIGEM ou ENCAMINHADO_TERCEIRO ou CIENCIA_ARQUIVO",
-  "padrao_resposta": "Texto/estrutura real de como o servidor respondeu e encaminhou (preservando o tom formal e o fluxo lógico)"
-}
+Responda OBRIGATORIAMENTE em JSON válido com exatamente estas 6 chaves:
+- "tem_conteudo_util": booleano (true se houver pedido + resposta substantiva; false se houver só 'Ciente' ou texto vazio)
+- "tema": string curta com a categoria real do assunto (ex: "Exclusão de VPN", "Acesso ao sistema BOU", "Indicação de Fiscal")
+- "gatilho_pedido": string resumindo em 1 a 2 frases o que foi solicitado no processo
+- "condicao_decisao": string indicando a condição que levou à decisão (ex: dados completos apresentados, faltou matrícula, competência de outro setor)
+- "tipo_decisao": exatamente um de "ATENDIDO", "DEVOLVIDO_ORIGEM", "ENCAMINHADO_TERCEIRO", "CIENCIA_ARQUIVO"
+- "padrao_resposta": string resumindo ou reproduzindo como o setor respondeu e para onde encaminhou (sem copiar carimbos de assinatura digital)
 
-Regras:
-- Se o protocolo ainda não tiver nenhuma resposta técnica real (ou só tiver 'Ciente'/'Ao arquivo' vazio), marque "tem_conteudo_util": false.
-- Seja fiel ao que realmente aconteceu no documento."""
+Nunca copie estas descrições; extraia apenas fatos reais presentes no texto do processo."""
 
     mensagens = [
         {"role": "system", "content": prompt_sistema},
@@ -164,7 +214,7 @@ Regras:
             "role": "user",
             "content": (
                 f"Protocolo: {numero} | Caixa: {caixa} | Assunto na tabela: {metadados.get('detalhamento', '')}\n\n"
-                f"Texto do processo:\n{texto_pdf[:18000]}"
+                f"Texto do processo:\n{texto_limpo[:16000]}"
             ),
         },
     ]
@@ -180,11 +230,12 @@ Regras:
             timeout=600,
         )
         dados = extrair_json_seguro(bruto)
+        valido = _resultado_aprendizado_valido(dados)
         logger.debug(
             f"[Aprendizado IA] Protocolo {numero} analisado em {time.perf_counter() - inicio:.2f}s | "
-            f"util={dados.get('tem_conteudo_util')} | tema={dados.get('tema')}"
+            f"valido={valido} | tema={dados.get('tema') if isinstance(dados, dict) else ''}"
         )
-        return dados
+        return dados if valido else None
     except Exception as e:
         logger.warning(f"[Aprendizado IA] Falha ao extrair conhecimento de {numero}: {e}")
         return None
@@ -267,12 +318,12 @@ def buscar_exemplos_parecidos(
     return escolhidos
 
 
-def executar_aprendizado_setores(max_por_tema: int = 2) -> str:
+def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int = 15) -> str:
     """
     Orquestrador completo do Modo Aprendizado:
     1) Faz login seguro via .env / DPAPI;
     2) Percorre TODAS as caixas disponíveis em #codLocal sem trava de responsável;
-    3) Seleciona apenas amostras variadas (ignorando assuntos repetidos);
+    3) Seleciona apenas amostras variadas (ignorando assuntos repetidos), limitadas por sessão;
     4) Baixa cada amostra, extrai o par [Pedido -> Decisão -> Resposta] e apaga o PDF temp;
     5) Atualiza base_conhecimento.json e regras_aprendidas.md.
     """
@@ -306,6 +357,12 @@ def executar_aprendizado_setores(max_por_tema: int = 2) -> str:
             base_existente=base,
             max_por_tema=max_por_tema,
         )
+        if max_amostras_sessao > 0 and len(amostras) > max_amostras_sessao:
+            logger.info(
+                f"[Aprendizado] Limitando esta rodada a {max_amostras_sessao} amostras "
+                f"(restantes {len(amostras) - max_amostras_sessao} ficarão para as próximas rodadas)."
+            )
+            amostras = amostras[:max_amostras_sessao]
 
         novos_aprendidos = 0
         for idx, reg in enumerate(amostras, start=1):
