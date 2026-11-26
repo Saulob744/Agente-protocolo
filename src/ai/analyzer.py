@@ -173,7 +173,7 @@ class ProtocoloAIAnalyzer:
                 conteudo_md = f.read()
             conteudo_atualizado = re.sub(
                 r"(-\s*\*\*Documento Word Gerado:\*\*\s*)`[^`]*`",
-                rf"\1`{caminho_docx}`",
+                lambda m: f"{m.group(1)}`{caminho_docx}`",
                 conteudo_md,
             )
             with open(caminho_md, "w", encoding="utf-8") as f:

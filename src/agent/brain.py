@@ -105,18 +105,25 @@ def consultar_ollama(historico: List[Dict[str, str]]) -> Dict[str, Any]:
 # =========================================================================
 # NÚCLEO 3: O MAESTRO (LOOP AUTÔNOMO + GESTÃO DE MEMÓRIA CURTA)
 # =========================================================================
-def compactar_mapas_antigos(historico: List[Dict[str, str]]):
+def compactar_mapas_antigos(historico: List[Dict[str, str]], manter_ultimas: int = 6):
     """
-    Evita que o histórico fique gigante: quando um novo mapa de tela chega,
-    substitui mapas antigos por um aviso curto de 1 linha.
+    Evita que o histórico estoure o num_ctx (4096/6144 tokens) em filas grandes:
+    1) Substitui mapas HTML antigos por aviso curto;
+    2) Mantém sempre [system, missao_inicial] + apenas as últimas N mensagens,
+       pois o [Placar da Sessão] mais recente já informa todo o estado atual.
     """
     compactados = 0
     for msg in historico:
         if msg.get("role") == "user" and msg.get("content", "").startswith("[RESULTADO observar_pagina_atual]"):
             msg["content"] = "[RESULTADO observar_pagina_atual]: (Mapa antigo descartado — vale a observação mais recente)"
             compactados += 1
+
+    if len(historico) > (2 + manter_ultimas):
+        historico[:] = historico[:2] + historico[-manter_ultimas:]
+        compactados += 1
+
     if compactados:
-        logger.debug(f"[Memória Curta] {compactados} mapa(s) antigo(s) compactado(s) no histórico.")
+        logger.debug(f"[Memória Curta] Histórico compactado ({len(historico)} msgs mantidas).")
 
 
 def executar_loop_agente(objetivo_missao: str, lista_funcoes: List[Callable], max_passos: int = 35) -> str:
@@ -181,6 +188,7 @@ def executar_loop_agente(objetivo_missao: str, lista_funcoes: List[Callable], ma
                 "content": f"[RESULTADO {nome_fn}]:\n{resultado_str}",
             }
         )
+        compactar_mapas_antigos(historico)
 
     logger.warning(f"[Limite Atingido] O agente alcançou o teto de segurança de {max_passos} passos.")
     return "Ciclo encerrado após atingir o limite máximo de passos configurados."
