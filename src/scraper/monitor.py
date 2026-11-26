@@ -134,7 +134,7 @@ class ProtocoloMonitor:
             url_atual = self.page.url
             if url_atual in ("about:blank", "") and not self.page.locator("body *").count():
                 logger.debug(f"[Navegação] Página em branco detectada. Abrindo {settings.URL_PROTOCOLO}...")
-                self.page.goto(settings.URL_PROTOCOLO, wait_until="domcontentloaded")
+                self.page.goto(settings.URL_PROTOCOLO, wait_until="domcontentloaded", timeout=60000)
                 url_atual = self.page.url
 
             if settings.DEBUG_MODE:
@@ -185,7 +185,7 @@ class ProtocoloMonitor:
         try:
             if "spiweb" not in self.page.url and "centralautenticacao" not in self.page.url:
                 logger.debug(f"[Login] Navegando para URL base: {settings.URL_PROTOCOLO}")
-                self.page.goto(settings.URL_PROTOCOLO, wait_until="domcontentloaded")
+                self.page.goto(settings.URL_PROTOCOLO, wait_until="domcontentloaded", timeout=60000)
 
             if "identidadedigital.pr.gov.br/centralautenticacao" not in self.page.url:
                 logger.info("[Login] Sessão já estava autenticada via cookies persistentes.")

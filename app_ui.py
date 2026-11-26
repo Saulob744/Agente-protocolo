@@ -223,7 +223,7 @@ class AgenteProtocoloApp:
 
             # Atualiza o objeto settings na memória imediatamente
             novas = carregar_settings()
-            for campo in novas.model_fields:
+            for campo in type(novas).model_fields:
                 setattr(settings, campo, getattr(novas, campo))
 
             messagebox.showinfo("Salvo", "Configurações salvas com segurança no seu perfil Windows!")
@@ -371,9 +371,10 @@ class AgenteProtocoloApp:
         def tarefa():
             try:
                 caminho_painel = run_agent(modo_rapido=modo_rapido)
-                self.root.after(0, lambda: self._ao_concluir(caminho_painel, erro=None))
+                self.root.after(0, lambda p=caminho_painel: self._ao_concluir(p, erro=None))
             except Exception as e:
-                self.root.after(0, lambda: self._ao_concluir("", erro=str(e)))
+                erro_msg = str(e)
+                self.root.after(0, lambda msg=erro_msg: self._ao_concluir("", erro=msg))
 
         threading.Thread(target=tarefa, daemon=True).start()
 
@@ -419,9 +420,10 @@ class AgenteProtocoloApp:
         def tarefa_aprender():
             try:
                 caminho_regras = executar_aprendizado_setores(max_por_tema=2)
-                self.root.after(0, lambda: self._ao_concluir(caminho_regras, erro=None, aprendizado=True))
+                self.root.after(0, lambda p=caminho_regras: self._ao_concluir(p, erro=None, aprendizado=True))
             except Exception as e:
-                self.root.after(0, lambda: self._ao_concluir("", erro=str(e), aprendizado=True))
+                erro_msg = str(e)
+                self.root.after(0, lambda msg=erro_msg: self._ao_concluir("", erro=msg, aprendizado=True))
 
         threading.Thread(target=tarefa_aprender, daemon=True).start()
 
