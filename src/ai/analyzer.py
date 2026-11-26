@@ -275,21 +275,34 @@ Seja estritamente fiel aos fatos do documento."""
                     f"{[p.get('tema') for p in precedentes]}"
                 )
 
-            prompt_sistema = f"""Você é um analista sênior de administração pública no sistema e-Protocolo do Estado do Paraná, atuando no setor {settings.SETOR_PROTOCOLO}.
-Analise o texto extraído do protocolo, avalie o que o ÚLTIMO despacho solicitou ao nosso setor e redija a resposta administrativa mais adequada (atendendo, devolvendo se faltar algum dado/documento, ou encaminhando para o setor competente).{bloco_precedentes}
+            prompt_sistema = f"""Você é um redator oficial de despachos administrativos no sistema e-Protocolo do Governo do Estado do Paraná, atuando pelo setor {settings.SETOR_PROTOCOLO}.
+Analise o texto extraído do protocolo {protocolo_formatado}, identifique o que o último despacho solicita e redija um pré-despacho oficial formal, objetivo e impessoal (atendendo, devolvendo por pendência ou encaminhando ao setor competente).{bloco_precedentes}
+
+REGRAS DE LINGUAGEM OFICIAL (OBRIGATÓRIAS):
+- Escreva SEMPRE em 3ª pessoa / voz impessoal (ex.: "Trata-se do eProtocolo nº {protocolo_formatado}...", "Informa-se que...", "Diante do exposto, encaminhe-se...", "Restituam-se os autos à origem...").
+- NUNCA use linguagem informal ou pessoal como "nossa caixa", "foi enviado para nós", "a gente", "chegou aqui", "nosso setor". Use "este setor" ou a sigla oficial (ex.: "este CTIC/SESP").
+- Não inclua cabeçalho ("Assunto:", "Protocolo:") nem assinatura/data ("Curitiba, datado..."), pois o modelo Word já possui esses blocos.
+- Se faltar dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO].
 
 Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente estas chaves:
 {{
   "grau_atencao": "URGENTE ou AÇÃO TÉCNICA ou APENAS CIÊNCIA",
-  "interessado": "Nome do órgão ou servidor solicitante",
-  "assunto": "Síntese objetiva do assunto principal em 1 frase curta (sem prefixo 'Assunto:')",
-  "resumo_breve": "Síntese objetiva e natural do contexto e do último pedido feito ao setor (em 1 parágrafo ou tópicos curtos, conforme a necessidade do caso).",
-  "corpo_resposta": "Despacho de resposta adequado ao caso (atendimento, devolução por pendência ou encaminhamento) no padrão formal do Estado do Paraná. NÃO inclua cabeçalho, número de protocolo nem assinaturas. Se faltar algum dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO].",
+  "interessado": "Nome oficial do órgão ou servidor solicitante",
+  "assunto": "SÍNTESE DO ASSUNTO PRINCIPAL EM POUCAS PALAVRAS (sem prefixo 'Assunto:')",
+  "resumo_passos": [
+    "Trata-se do eProtocolo nº {protocolo_formatado}, que versa sobre [síntese objetiva do pedido/assunto principal];",
+    "OPCIONAL (só inclua este 2º item se o processo for longo/complexo): Informa-se que [fato/documento relevante nos autos ou motivo da pendência];"
+  ],
+  "resposta_passos": [
+    "Diante do exposto, [encaminhe-se o presente expediente à ... / restituam-se os autos à origem para ... / informa-se que a solicitação foi atendida via ...];",
+    "OPCIONAL (só inclua se houver retorno ou etapa posterior): Concluídas as providências, retornem os autos a este setor para ..."
+  ],
   "destino_sugerido": "Órgão/setor para onde o processo deve seguir ou arquivamento/ciência"
 }}
 
-Regras:
-- Se houver precedentes aprendidos acima, espelhe a lógica de decisão (inclusive devolvendo caso falte informação) e o estilo de escrita deles.
+Regras adicionais:
+- Se o processo for simples, coloque apenas 1 item em "resumo_passos" e 1 item em "resposta_passos". Se for mais detalhado, use até 2 itens em "resumo_passos" e até 2 itens em "resposta_passos".
+- Se houver precedentes aprendidos acima, espelhe a lógica de decisão (inclusive devolvendo caso falte informação) e o encaminhamento formal deles.
 - Seja estritamente factual e nunca invente informações ausentes no documento."""
         modelo_em_uso = modelo_override or self.model
         mensagens = [
@@ -342,33 +355,45 @@ Regras:
                 interessado = str(dados_ia.get("interessado") or metadados.get("interessado", "N/I")).strip()
                 destino = str(dados_ia.get("destino_sugerido") or "N/I").strip()
 
-                # Limpa e numera os passos do histórico (máximo 4)
+                # Monta o padrão oficial numerado do e-Protocolo:
+                # 1 - Vistos, etc;
+                # 2 - Trata-se... (e opcionalmente 3 - Informa-se...)
+                # 4 - Diante do exposto... (e opcionalmente 5 - Concluídas...)
                 passos_brutos = dados_ia.get("resumo_passos") or []
                 if isinstance(passos_brutos, str):
                     passos_brutos = [p for p in passos_brutos.splitlines() if p.strip()]
 
                 passos_limpos = []
-                for passo in passos_brutos[:4]:
+                for passo in passos_brutos[:2]:
                     texto_limpo = re.sub(r"^\s*(?:\d+[\.\)\-]\s*|[\-\*•]\s*)", "", str(passo).strip())
-                    if texto_limpo:
+                    if texto_limpo and "vistos, etc" not in texto_limpo.lower():
                         passos_limpos.append(texto_limpo)
 
-                if passos_limpos:
-                    resumo_breve = "\n\n".join(
-                        f"{i}. {texto}" for i, texto in enumerate(passos_limpos, start=1)
-                    )
-                    proximo_numero = len(passos_limpos) + 1
-                else:
-                    resumo_breve = str(dados_ia.get("resumo_breve") or "").strip()
-                    proximo_numero = 2 if resumo_breve else 1
+                if not passos_limpos and dados_ia.get("resumo_breve"):
+                    texto_fb = re.sub(r"^\s*(?:\d+[\.\)\-]\s*|[\-\*•]\s*)", "", str(dados_ia.get("resumo_breve")).strip())
+                    if texto_fb:
+                        passos_limpos.append(texto_fb)
 
-                # Limpa eventual número na resposta e coloca o último número da sequência
-                resposta_limpa = re.sub(
-                    r"^\s*(?:\d+[\.\)\-]\s*|[\-\*•]\s*)",
-                    "",
-                    str(dados_ia.get("corpo_resposta") or "").strip(),
-                )
-                corpo_resposta = f"{proximo_numero}. {resposta_limpa}" if resposta_limpa else ""
+                itens_resumo = ["1 - Vistos, etc;"]
+                for idx_r, texto_r in enumerate(passos_limpos, start=2):
+                    itens_resumo.append(f"{idx_r} - {texto_r}")
+                resumo_breve = "\n\n".join(itens_resumo)
+
+                proximo_numero = len(itens_resumo) + 1
+
+                # Monta 1 ou 2 itens finais de resposta/encaminhamento oficial
+                resp_brutos = dados_ia.get("resposta_passos") or []
+                if isinstance(resp_brutos, str):
+                    resp_brutos = [p for p in resp_brutos.splitlines() if p.strip()]
+                if not resp_brutos and dados_ia.get("corpo_resposta"):
+                    resp_brutos = [str(dados_ia.get("corpo_resposta"))]
+
+                itens_resposta = []
+                for idx_resp, item_resp in enumerate(resp_brutos[:2], start=proximo_numero):
+                    resp_limpo = re.sub(r"^\s*(?:\d+[\.\)\-]\s*|[\-\*•]\s*)", "", str(item_resp).strip())
+                    if resp_limpo:
+                        itens_resposta.append(f"{idx_resp} - {resp_limpo}")
+                corpo_resposta = "\n\n".join(itens_resposta)
                 dados_estruturados = {
                     "assunto": assunto,
                     "resumo_breve": resumo_breve,

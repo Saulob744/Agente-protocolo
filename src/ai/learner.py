@@ -195,16 +195,16 @@ def extrair_conhecimento_do_pdf(texto_pdf: str, metadados: Dict[str, str]) -> Op
         logger.debug(f"[Aprendizado IA] Protocolo {numero} sem texto útil após limpeza de carimbos.")
         return None
 
-    prompt_sistema = """Você é um analista observando protocolos reais do sistema e-Protocolo (PR) para aprender COMO os servidores respondem a cada tipo de demanda.
+    prompt_sistema = """Você é um analista observando protocolos reais do sistema e-Protocolo (PR) para aprender COMO os servidores redigem despachos formais em resposta a cada tipo de demanda.
 Leia o histórico de despachos no texto abaixo e identifique se existe alguma resposta técnica ou administrativa real dada por algum setor (não apenas 'Ciente' ou 'Encaminhe-se' vazio).
 
 Responda OBRIGATORIAMENTE em JSON válido com exatamente estas 6 chaves:
 - "tem_conteudo_util": booleano (true se houver pedido + resposta substantiva; false se houver só 'Ciente' ou texto vazio)
 - "tema": string curta com a categoria real do assunto (ex: "Exclusão de VPN", "Acesso ao sistema BOU", "Indicação de Fiscal")
-- "gatilho_pedido": string resumindo em 1 a 2 frases o que foi solicitado no processo
+- "gatilho_pedido": string resumindo em 1 a 2 frases impessoais o que foi solicitado no processo
 - "condicao_decisao": string indicando a condição que levou à decisão (ex: dados completos apresentados, faltou matrícula, competência de outro setor)
 - "tipo_decisao": exatamente um de "ATENDIDO", "DEVOLVIDO_ORIGEM", "ENCAMINHADO_TERCEIRO", "CIENCIA_ARQUIVO"
-- "padrao_resposta": string resumindo ou reproduzindo como o setor respondeu e para onde encaminhou (sem copiar carimbos de assinatura digital)
+- "padrao_resposta": string em linguagem oficial impessoal (3ª pessoa, estilo e-Protocolo PR: "Trata-se...", "Informa-se que...", "Diante do exposto, encaminhe-se..."), preservando os termos formais, o destino do encaminhamento e eventual pedido de retorno dos autos (sem copiar carimbos de assinatura digital e sem usar "nós" ou "nossa caixa")
 
 Nunca copie estas descrições; extraia apenas fatos reais presentes no texto do processo."""
 
