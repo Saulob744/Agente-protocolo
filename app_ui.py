@@ -112,7 +112,7 @@ class AgenteProtocoloApp:
     # =====================================================================
     def _mostrar_tela_configuracao(self, primeira_vez: bool = False):
         self._limpar_tela()
-        self._centralizar_janela(500, 470, discreto_canto=False)
+        self._centralizar_janela(500, 540, discreto_canto=False)
 
         usuario_atual, senha_atual = carregar_credenciais_seguras()
         cfg_atual = carregar_config_usuario()
@@ -131,6 +131,7 @@ class AgenteProtocoloApp:
         var_cpf = tk.StringVar(value=usuario_atual or settings.USUARIO_PROTOCOLO)
         var_senha = tk.StringVar(value=senha_atual or settings.SENHA_PROTOCOLO)
         var_setor = tk.StringVar(value=str(cfg_atual.get("SETOR_PROTOCOLO") or settings.SETOR_PROTOCOLO))
+        var_atribuicao = tk.StringVar(value=str(cfg_atual.get("ATRIBUICAO_SETOR") or settings.ATRIBUICAO_SETOR))
         var_modelo_ia = tk.StringVar(value=str(cfg_atual.get("OLLAMA_MODEL") or settings.OLLAMA_MODEL))
         var_threads = tk.StringVar(value=str(cfg_atual.get("OLLAMA_NUM_THREAD") or settings.OLLAMA_NUM_THREAD))
         var_docx = tk.StringVar(value=str(cfg_atual.get("CAMINHO_MODELO_USUARIO") or ""))
@@ -144,6 +145,7 @@ class AgenteProtocoloApp:
         adicionar_campo("CPF / Usuário do e-Protocolo:", var_cpf)
         adicionar_campo("Senha do e-Protocolo:", var_senha, secreto=True)
         adicionar_campo("Setor / Subdivisão (ex: SESP/CTIC/SGD):", var_setor)
+        adicionar_campo("Atribuição / Papel do Setor (ex: Governança de Dados, Sistemas, Contratos):", var_atribuicao)
 
         linha_ia = ttk.Frame(container, style="Card.TFrame")
         linha_ia.pack(fill="x", pady=(8, 2))
@@ -215,6 +217,7 @@ class AgenteProtocoloApp:
             salvar_credenciais_seguras(cpf, senha)
             salvar_config_usuario(
                 setor=setor,
+                atribuicao_setor=var_atribuicao.get().strip(),
                 modelo_docx_origem=var_docx.get().strip() or None,
                 ollama_model=var_modelo_ia.get().strip() or "llama3.1-8b",
                 ollama_num_thread=threads_int,

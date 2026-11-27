@@ -258,6 +258,7 @@ Seja estritamente fiel aos fatos do documento."""
                 texto_protocolo=trecho_seguro,
                 assunto_tabela=metadados.get("detalhamento", ""),
                 top_k=2,
+                setor_usuario=settings.SETOR_PROTOCOLO,
             )
             bloco_precedentes = ""
             if precedentes:
@@ -283,8 +284,22 @@ Seja estritamente fiel aos fatos do documento."""
                 else "Este protocolo é CURTO/OBJETIVO: use apenas 1 ou 2 itens curtos em \"resumo_passos\" e 1 item curto em \"resposta_passos\"."
             )
 
-            prompt_sistema = f"""Você é um redator oficial de despachos administrativos no sistema e-Protocolo do Governo do Estado do Paraná, atuando pelo setor {settings.SETOR_PROTOCOLO}.
-Analise o texto extraído do protocolo {protocolo_formatado}, identifique o que o último despacho solicita e redija um pré-despacho oficial na linguagem mais formal, objetiva e impessoal possível (atendendo, devolvendo por pendência ou encaminhando ao setor competente).{bloco_precedentes}
+            atribuicao_efetiva = (
+                settings.ATRIBUICAO_SETOR.strip()
+                or f"Analisar tecnicamente a demanda no âmbito de '{settings.SETOR_PROTOCOLO}', responder/decidir ou restituir à origem"
+            )
+
+            prompt_sistema = f"""Você é um redator oficial de despachos administrativos no sistema e-Protocolo do Governo do Estado do Paraná.
+QUEM ESTÁ RESPONDENDO AGORA:
+- Setor/Caixa ativa do usuário: {settings.SETOR_PROTOCOLO}
+- Papel/Atribuição deste setor: {atribuicao_efetiva}
+
+Analise o texto extraído do protocolo {protocolo_formatado}, identifique o que o último despacho solicita ao setor acima e redija um pré-despacho oficial na linguagem mais formal, objetiva e impessoal possível.{bloco_precedentes}
+
+REGRA CRÍTICA ANTI-AUTOENCAMINHAMENTO (OBRIGATÓRIA):
+- O processo JÁ ESTÁ no setor '{settings.SETOR_PROTOCOLO}'.
+- É TERMINANTEMENTE PROIBIDO sugerir encaminhar o processo de volta para o próprio setor, para a própria subdivisão ou para sinônimos dela (por exemplo: se o usuário atua em Governança de Dados / SGD, NUNCA escreva "encaminhe-se à Governança" ou "à Coordenação-Geral de Governança").
+- Assuma a posição de quem RESPONDE/DECIDE por este setor: elabore a manifestação/diretriz solicitada (ou sinalize [PREENCHER PARECER TÉCNICO DO SETOR] se exigir definição humana) e restitua os autos à origem ou encaminhe exclusivamente para OUTRO órgão/setor executor distinto.
 
 REGRAS DE LINGUAGEM OFICIAL E PROPORÇÃO (OBRIGATÓRIAS):
 - Escreva SEMPRE na 3ª pessoa / voz impessoal, adotando o estilo mais formal observado nos precedentes aprendidos (ex.: "Trata-se do eProtocolo nº {protocolo_formatado}...", "Informa-se que...", "Diante do exposto, encaminhe-se...", "Restituam-se os autos à origem...").

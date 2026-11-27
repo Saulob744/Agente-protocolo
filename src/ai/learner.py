@@ -275,15 +275,19 @@ def buscar_exemplos_parecidos(
     texto_protocolo: str,
     assunto_tabela: str = "",
     top_k: int = 2,
+    setor_usuario: str = "",
 ) -> List[Dict[str, Any]]:
     """
     Busca em Python puro (em milissegundos, sem libs pesadas) os Top-K precedentes
-    mais parecidos na base aprendida para orientar a redação de um novo despacho.
+    mais parecidos na base aprendida para orientar a redação de um novo despacho,
+    priorizando casos da mesma caixa/setor do usuário quando houver empate.
     """
     base = carregar_base_conhecimento()
     casos = base.get("casos", [])
     if not casos:
         return []
+
+    codigo_setor_usuario = (setor_usuario or settings.SETOR_PROTOCOLO or "").split(" - ")[0].strip().upper()
 
     consulta_norm = _remover_acentos(f"{assunto_tabela} {texto_protocolo[:2500]}".lower())
     tokens_consulta = {
@@ -304,10 +308,12 @@ def buscar_exemplos_parecidos(
         intersecao = tokens_consulta.intersection(tokens_caso)
         if not intersecao:
             continue
-        # Peso maior quando bate palavras do tema/assunto
+        # Peso maior quando bate palavras do tema/assunto ou da mesma caixa do usuário
         tokens_tema = set(re.findall(r"[a-z]+", _remover_acentos(caso.get("tema", "").lower())))
         bonus_tema = len(tokens_consulta.intersection(tokens_tema)) * 2
-        score = len(intersecao) + bonus_tema
+        caixa_caso = str(caso.get("caixa_setor", "")).strip().upper()
+        bonus_setor = 3 if (codigo_setor_usuario and caixa_caso and caixa_caso in codigo_setor_usuario) else 0
+        score = len(intersecao) + bonus_tema + bonus_setor
         ranqueados.append((score, caso))
 
     ranqueados.sort(key=lambda x: x[0], reverse=True)

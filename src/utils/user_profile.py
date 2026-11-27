@@ -134,6 +134,7 @@ def salvar_config_usuario(
     ollama_model: str = "llama3.1-8b",
     ollama_num_thread: int = 4,
     headless: bool = True,
+    atribuicao_setor: str = "",
 ) -> Dict[str, object]:
     """
     Grava as preferências do colega em %APPDATA%\\AgenteProtocolo\\config.json.
@@ -150,6 +151,7 @@ def salvar_config_usuario(
 
     dados = {
         "SETOR_PROTOCOLO": setor.strip(),
+        "ATRIBUICAO_SETOR": atribuicao_setor.strip(),
         "OLLAMA_MODEL": ollama_model.strip(),
         "OLLAMA_NUM_THREAD": int(ollama_num_thread),
         "HEADLESS": bool(headless),

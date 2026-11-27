@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     USUARIO_PROTOCOLO: str = ""
     SENHA_PROTOCOLO: str = ""
     SETOR_PROTOCOLO: str = "SESP/CTIC/SGD"
+    ATRIBUICAO_SETOR: str = ""
 
     # Configurações do Ollama e Controle de Recursos ("Freio de CPU")
     OLLAMA_BASE_URL: str = "http://localhost:11434"
