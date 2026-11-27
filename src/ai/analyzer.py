@@ -15,6 +15,35 @@ from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
 logger = get_logger(__name__)
 
 
+def _autoencaminhamento_detectado(dados_ia: Dict[str, object], setor_usuario: str) -> bool:
+    """Detecta se a IA sugeriu encaminhar o processo de volta para o próprio setor do usuário."""
+    if not isinstance(dados_ia, dict) or not setor_usuario:
+        return False
+
+    codigo = setor_usuario.split(" - ")[0].strip().lower()
+    sigla_final = codigo.split("/")[-1].strip() if "/" in codigo else codigo
+    nome_desc = setor_usuario.split(" - ", 1)[1].strip().lower() if " - " in setor_usuario else ""
+
+    alvos_proprios = {a for a in (codigo, sigla_final, nome_desc) if len(a) >= 3}
+    if "governança" in setor_usuario.lower() or "sgd" in codigo:
+        alvos_proprios.update({"coordenação-geral de governança", "subdivisão de governança de dados", "à governança"})
+
+    destino = str(dados_ia.get("destino_sugerido") or "").lower()
+    if any(alvo in destino for alvo in alvos_proprios):
+        return True
+
+    resp = dados_ia.get("resposta_passos") or dados_ia.get("corpo_resposta") or ""
+    if isinstance(resp, list):
+        resp_txt = " ".join(str(x) for x in resp).lower()
+    else:
+        resp_txt = str(resp).lower()
+
+    if any(v in resp_txt for v in ("encaminhe-se", "encaminha-se", "remeta-se", "envie-se")):
+        if any(alvo in resp_txt for alvo in alvos_proprios):
+            return True
+    return False
+
+
 class ProtocoloAIAnalyzer:
     def __init__(self, pasta_relatorios: Optional[str] = None, caminho_modelo_docx: Optional[str] = None):
         self.base_url = settings.OLLAMA_BASE_URL.rstrip("/")
@@ -298,8 +327,9 @@ Analise o texto extraído do protocolo {protocolo_formatado}, identifique o que 
 
 REGRA CRÍTICA ANTI-AUTOENCAMINHAMENTO (OBRIGATÓRIA):
 - O processo JÁ ESTÁ no setor '{settings.SETOR_PROTOCOLO}'.
-- É TERMINANTEMENTE PROIBIDO sugerir encaminhar o processo de volta para o próprio setor, para a própria subdivisão ou para sinônimos dela (por exemplo: se o usuário atua em Governança de Dados / SGD, NUNCA escreva "encaminhe-se à Governança" ou "à Coordenação-Geral de Governança").
-- Assuma a posição de quem RESPONDE/DECIDE por este setor: elabore a manifestação/diretriz solicitada (ou sinalize [PREENCHER PARECER TÉCNICO DO SETOR] se exigir definição humana) e restitua os autos à origem ou encaminhe exclusivamente para OUTRO órgão/setor executor distinto.
+- É TERMINANTEMENTE PROIBIDO sugerir encaminhar o processo de volta para o próprio setor, para a própria subdivisão ou para sinônimos dela.
+  - ❌ ERRADO: "encaminhe-se à {settings.SETOR_PROTOCOLO} para manifestação" ou "encaminhe-se à Governança" (o processo JÁ está aqui!).
+  - ✅ CERTO: "Em atenção ao solicitado, [PREENCHER PARECER/ORIENTAÇÃO TÉCNICA DO SETOR sobre o tema]. Diante do exposto, restituam-se os autos ao órgão de origem para ciência e providências." (ou encaminhe exclusivamente para OUTRO órgão/setor executor distinto).
 
 REGRAS DE LINGUAGEM OFICIAL E PROPORÇÃO (OBRIGATÓRIAS):
 - Escreva SEMPRE na 3ª pessoa / voz impessoal, adotando o estilo mais formal observado nos precedentes aprendidos (ex.: "Trata-se do eProtocolo nº {protocolo_formatado}...", "Informa-se que...", "Diante do exposto, encaminhe-se...", "Restituam-se os autos à origem...").
@@ -359,6 +389,34 @@ Regras adicionais:
             else:
                 try:
                     dados_ia = extrair_json_seguro(conteudo_bruto)
+                    if _autoencaminhamento_detectado(dados_ia, settings.SETOR_PROTOCOLO):
+                        logger.warning(
+                            f"[Anti-Autoencaminhamento] IA sugeriu encaminhar {numero_limpo} para o próprio setor "
+                            f"('{settings.SETOR_PROTOCOLO}'). Solicitando correção automática..."
+                        )
+                        mensagens_correcao = mensagens + [
+                            {"role": "assistant", "content": conteudo_bruto},
+                            {
+                                "role": "user",
+                                "content": (
+                                    f"CORREÇÃO OBRIGATÓRIA: Você encaminhou o processo para '{dados_ia.get('destino_sugerido')}', "
+                                    f"mas ESTE SETOR ({settings.SETOR_PROTOCOLO}) já é quem está com o protocolo para responder! "
+                                    "Reescreva o JSON mantendo o resumo e corrigindo 'resposta_passos' e 'destino_sugerido' "
+                                    "para que ESTE SETOR responda à demanda (usando [PREENCHER PARECER TÉCNICO DO SETOR] se "
+                                    "houver decisão pendente) e restitua os autos ao órgão solicitante de origem ou encaminhe a outro setor distinto."
+                                ),
+                            },
+                        ]
+                        conteudo_corrigido = chamar_ollama_chat(
+                            base_url=self.base_url,
+                            modelo=modelo_em_uso,
+                            messages=mensagens_correcao,
+                            num_ctx=settings.OLLAMA_NUM_CTX,
+                            num_thread=settings.OLLAMA_NUM_THREAD,
+                            exigir_json=True,
+                            timeout=600,
+                        )
+                        dados_ia = extrair_json_seguro(conteudo_corrigido)
                 except json.JSONDecodeError:
                     logger.warning(
                         f"[IA Fallback] Modelo '{modelo_em_uso}' não retornou JSON válido para {numero_limpo}; "
