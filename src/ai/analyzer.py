@@ -519,7 +519,7 @@ REGRAS DE LINGUAGEM OFICIAL E PROPORÇÃO (OBRIGATÓRIAS):
   2) Destino específico e finalidade objetiva (para qual subdivisão/órgão o processo segue e exatamente qual providência se espera dele: execução técnica, validação, ciência superior ou saneamento);
   3) Fluxo posterior (se os autos devem ser restituídos a esta unidade após o cumprimento para consolidação/encerramento, ou se seguem para arquivamento).
 
-Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente estas chaves:
+Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente estas chaves (NUNCA deixe colchetes de exemplo como [Órgão] ou 'fls. XX' — preencha apenas com dados reais do documento):
 {{
   "competencia": "PROPRIA ou INTERMEDIARIO",
   "modelo_utilizado": "Nome do modelo do usuário usado, ou APRENDIZADO_BASE, ou PADRAO_GERAL",
@@ -527,11 +527,11 @@ Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente 
   "interessado": "Nome oficial do órgão ou servidor solicitante",
   "assunto": "SÍNTESE DO ASSUNTO PRINCIPAL EM POUCAS PALAVRAS (sem prefixo 'Assunto:')",
   "resumo_passos": [
-    "Trata-se do eProtocolo nº {protocolo_formatado}, instaurado por [Órgão] com o objetivo de [descrever o pedido completo].",
-    "Às fls. XX, [Órgão] manifestou-se informando que..."
+    "Trata-se do eProtocolo nº {protocolo_formatado}, instaurado por órgão solicitante real com o objetivo de atender demanda específica.",
+    "Em despacho/movimentação recente, o setor ou órgão manifestou-se informando os fatos observados nos autos."
   ],
   "resposta_passos": [
-    "Diante do exposto, toma-se ciência da manifestação de fls. XX e encaminha-se o presente expediente à [SUBDIVISÃO/ÓRGÃO ESPECÍFICO] para ciência e adoção das providências técnicas cabíveis quanto a [finalidade], solicitando a posterior restituição a esta Subdivisão para consolidação e encerramento."
+    "Diante do exposto, toma-se ciência da manifestação constante nos autos e encaminha-se o presente expediente à subdivisão ou órgão competente para ciência e adoção das providências técnicas cabíveis, solicitando a posterior restituição a esta Subdivisão para consolidação e encerramento."
   ],
   "destino_sugerido": "Sigla específica da subdivisão/órgão (ex: SESP/CTIC/SIS) ou Arquivamento"
 }}
