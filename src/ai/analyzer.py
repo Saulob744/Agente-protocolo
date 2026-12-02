@@ -42,10 +42,16 @@ def _autoencaminhamento_detectado(dados_ia: Dict[str, object], setores_usuario: 
         "secretaria da segurança pública",
         "secretaria de estado da seguranca publica",
         "secretaria de estado da segurança pública",
+        "secretaria de seguranca publica do estado do parana",
+        "secretaria de segurança pública do estado do paraná",
         "sesp",
         "ctic",
         "centro de tecnologia da informacao e comunicacao",
         "centro de tecnologia da informação e comunicação",
+        "centro de tecnologia da informacao e comunicacao da sesp",
+        "centro de tecnologia da informação e comunicação da sesp",
+        "centro de tecnologia da informacao e comunicacoes da sesp",
+        "centro de tecnologia da informação e comunicações da sesp",
     }
 
     alvos_proprios = set()
@@ -62,6 +68,17 @@ def _autoencaminhamento_detectado(dados_ia: Dict[str, object], setores_usuario: 
             if palavra not in termos_genericos:
                 alvos_proprios.add(palavra)
 
+        if "governança" in setor_usuario.lower() or "governanca" in setor_usuario.lower() or "sgd" in codigo:
+            alvos_proprios.update({
+                "governança",
+                "governanca",
+                "coordenação-geral de governança",
+                "coordenacao-geral de governanca",
+                "coordenação de governança",
+                "coordenacao de governanca",
+                "subdivisão de governança de dados",
+            })
+
     destino = str(dados_ia.get("destino_sugerido") or "").lower()
     destino_limpo = re.sub(r"[^a-zà-ú0-9/\s-]", "", destino).strip()
     if destino_limpo in destinos_vagos_proibidos:
@@ -73,7 +90,11 @@ def _autoencaminhamento_detectado(dados_ia: Dict[str, object], setores_usuario: 
     resp = dados_ia.get("resposta_passos") or dados_ia.get("corpo_resposta") or ""
     resp_txt = " ".join(str(x) for x in resp).lower() if isinstance(resp, list) else str(resp).lower()
 
-    if any(v in resp_txt for v in ("encaminhe-se", "encaminha-se", "remeta-se", "envie-se")):
+    verbos_envio = (
+        "encaminhe-se", "encaminha-se", "encaminhado", "encaminhar",
+        "remeta-se", "remetido", "remeter", "envie-se", "enviado",
+    )
+    if any(v in resp_txt for v in verbos_envio):
         if any(re.search(rf"\b{re.escape(alvo)}\b", resp_txt) or (len(alvo) >= 6 and alvo in resp_txt) for alvo in alvos_proprios):
             return True
         if any(re.search(rf"(?:à|ao|para\s+a?)\s*{re.escape(vago)}(?!\s*/)\b", resp_txt) for vago in destinos_vagos_proibidos):
