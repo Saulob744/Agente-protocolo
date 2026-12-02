@@ -381,8 +381,15 @@ class ProtocoloAIAnalyzer:
         )
 
         texto_limpo = _limpar_ruido(texto_documento)
-        trecho_seguro = texto_limpo[:12000]
         eh_extenso = len(texto_limpo) > 6000
+        if len(texto_limpo) > 9500:
+            trecho_seguro = (
+                texto_limpo[:3000]
+                + "\n\n... [trecho intermediário omitido] ...\n\n"
+                + texto_limpo[-6500:]
+            )
+        else:
+            trecho_seguro = texto_limpo
         local_atual = (
             metadados.get("local_atual")
             or metadados.get("caixa_origem")

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1-8b"
     OLLAMA_MODEL_RAPIDO: str = "llama3.2:latest"
-    OLLAMA_NUM_CTX: int = 6144
+    OLLAMA_NUM_CTX: int = 8192
     OLLAMA_NUM_THREAD: int = 4
 
     PASTA_RELATORIOS: str = os.path.join(_PASTA_DADOS, "relatorios")
