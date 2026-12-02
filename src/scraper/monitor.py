@@ -415,8 +415,8 @@ class ProtocoloMonitor:
     def analisar_protocolo_especifico(
         self,
         numero_protocolo: str,
-        paginas_inicio: int = 2,
-        paginas_fim: int = 4,
+        paginas_inicio: int = 3,
+        paginas_fim: int = 7,
         apagar_pdf_apos: bool = False,
     ) -> Optional[str]:
         inicio = time.perf_counter()
@@ -474,7 +474,7 @@ class ProtocoloMonitor:
                 logger.debug(f"[Limpeza] Não foi possível remover {caminho_arquivo}: {e}")
         return texto
 
-    def extrair_texto_pdf(self, caminho_arquivo: str, paginas_inicio: int = 2, paginas_fim: int = 4) -> str:
+    def extrair_texto_pdf(self, caminho_arquivo: str, paginas_inicio: int = 3, paginas_fim: int = 7) -> str:
         inicio = time.perf_counter()
         logger.debug(f"[Debug Entrada] extrair_texto_pdf(arquivo={caminho_arquivo})")
         try:

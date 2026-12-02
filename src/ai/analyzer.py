@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from config.settings import settings
-from src.ai.response_template import buscar_modelos_usuario
+from src.ai.response_template import _limpar_ruido, buscar_modelos_usuario
 from src.utils.doc_generator import gerar_despacho_docx
 from src.utils.logger import get_logger
 from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
@@ -380,10 +380,18 @@ class ProtocoloAIAnalyzer:
             f"[Debug Entrada] analisar_protocolo | num={numero_limpo} | modo={modo} | chars_pdf={len(texto_documento)}"
         )
 
-        trecho_seguro = texto_documento[:18000]
+        texto_limpo = _limpar_ruido(texto_documento)
+        trecho_seguro = texto_limpo[:18000]
         eh_extenso = len(trecho_seguro) > 6000
+        local_atual = (
+            metadados.get("local_atual")
+            or metadados.get("caixa_origem")
+            or setores_txt
+        )
         contexto_tabela = (
             f" Protocolo formatado: {protocolo_formatado}\n"
+            f" Onde o protocolo está AGORA (Local Atual): {local_atual}\n"
+            f" Caixa(s) do usuário logado: {setores_txt}\n"
             f" Aba de origem: {metadados.get('origem_aba', 'N/I')}\n"
             f" Interessado na tabela: {metadados.get('interessado', 'N/I')}\n"
             f" Dias no local: {metadados.get('dias_no_local', 'N/I')} | Prazo: {metadados.get('prazo', 'Sem prazo')}\n"
@@ -469,8 +477,10 @@ Seja estritamente fiel aos fatos do documento."""
 
             prompt_sistema = f"""Você é um redator oficial de despachos administrativos no sistema e-Protocolo do Governo do Estado do Paraná.
 QUEM ESTÁ RESPONDENDO AGORA:
+- Onde o protocolo está neste momento: {local_atual}
 - Caixa(s) ativa(s) do usuário: {setores_txt}
 - Papel/Atribuição do setor: {atribuicao_efetiva}
+- Seu objetivo é DAR ANDAMENTO efetivo ao processo a partir de '{local_atual}' (NUNCA devolva ou encaminhe para '{local_atual}' nem para '{setores_txt}').
 
 FLUXO OBRIGATÓRIO DE DECISÃO:
 1. TRIAGEM DE COMPETÊNCIA E FASE DO PROCESSO:
@@ -558,7 +568,8 @@ Seja estritamente factual e nunca invente informações ausentes no documento.""
             else:
                 try:
                     dados_ia = extrair_json_seguro(conteudo_bruto)
-                    if _autoencaminhamento_detectado(dados_ia, setores_ativos):
+                    setores_bloqueados = list(dict.fromkeys([*setores_ativos, local_atual]))
+                    if _autoencaminhamento_detectado(dados_ia, setores_bloqueados):
                         logger.warning(
                             f"[Anti-Autoencaminhamento] IA sugeriu destino inválido/próprio ('{dados_ia.get('destino_sugerido')}') "
                             f"para {numero_limpo}. Solicitando correção automática..."
