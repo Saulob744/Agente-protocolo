@@ -5,33 +5,22 @@ import json
 import os
 import shutil
 import sys
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 APP_NOME = "AgenteProtocolo"
 
 
 def esta_empacotado() -> bool:
-    """Retorna True quando executado a partir de um executável PyInstaller (.exe)."""
     return bool(getattr(sys, "frozen", False))
 
 
 def obter_pasta_recurso(caminho_relativo: str) -> str:
-    """
-    Resolve caminhos de recursos somente-leitura (ex: templates/, system_prompt.md)
-    tanto em desenvolvimento quanto dentro de um executável PyInstaller (sys._MEIPASS).
-    """
     base = getattr(sys, "_MEIPASS", os.path.abspath("."))
     return os.path.join(base, caminho_relativo)
 
 
 def obter_pasta_dados_app() -> str:
-    """
-    Define onde o programa grava dados editáveis (relatórios, perfil do navegador,
-    configurações e logs) sem precisar de permissão de Administrador em Arquivos de Programas:
-    - Empacotado (.exe) ou se já existir perfil em %APPDATA%: usa %APPDATA%\\AgenteProtocolo.
-    - Desenvolvimento local sem perfil em %APPDATA%: usa a pasta atual do projeto ('.').
-    """
     appdata = os.getenv("APPDATA") or os.path.expanduser("~")
     pasta_appdata = os.path.join(appdata, APP_NOME)
 
@@ -42,9 +31,6 @@ def obter_pasta_dados_app() -> str:
     return "."
 
 
-# =========================================================================
-# CRIPTOGRAFIA NATIVA DO WINDOWS (DPAPI - CryptProtectData / CryptUnprotectData)
-# =========================================================================
 class _DATA_BLOB(ctypes.Structure):
     _fields_ = [
         ("cbData", ctypes.wintypes.DWORD),
@@ -53,7 +39,6 @@ class _DATA_BLOB(ctypes.Structure):
 
 
 def _dpapi_criptografar(texto: str) -> str:
-    """Criptografa texto vinculado exclusivamente ao usuário logado no Windows."""
     dados = texto.encode("utf-8")
     if os.name != "nt":
         return base64.b64encode(dados).decode("ascii")
@@ -73,7 +58,6 @@ def _dpapi_criptografar(texto: str) -> str:
 
 
 def _dpapi_descriptografar(texto_b64: str) -> str:
-    """Descriptografa texto protegido pelo Windows DPAPI na conta do usuário atual."""
     dados = base64.b64decode(texto_b64.encode("ascii"))
     if os.name != "nt":
         return dados.decode("utf-8")
@@ -83,7 +67,7 @@ def _dpapi_descriptografar(texto_b64: str) -> str:
     if not ctypes.windll.crypt32.CryptUnprotectData(
         ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)
     ):
-        raise OSError("Falha ao descriptografar credenciais (usuário diferente ou arquivo corrompido).")
+        raise OSError("Falha ao descriptografar credenciais.")
 
     try:
         decifrado = ctypes.string_at(blob_out.pbData, blob_out.cbData)
@@ -92,9 +76,6 @@ def _dpapi_descriptografar(texto_b64: str) -> str:
         ctypes.windll.kernel32.LocalFree(blob_out.pbData)
 
 
-# =========================================================================
-# LEITURA E GRAVAÇÃO DO PERFIL DO COLEGA (%APPDATA%\AgenteProtocolo)
-# =========================================================================
 def _garantir_pasta_appdata() -> str:
     appdata = os.getenv("APPDATA") or os.path.expanduser("~")
     pasta = os.path.join(appdata, APP_NOME)
@@ -103,7 +84,6 @@ def _garantir_pasta_appdata() -> str:
 
 
 def salvar_credenciais_seguras(usuario: str, senha: str) -> str:
-    """Salva CPF e senha criptografados em %APPDATA%\\AgenteProtocolo\\credenciais.dpapi."""
     pasta = _garantir_pasta_appdata()
     caminho = os.path.join(pasta, "credenciais.dpapi")
     payload = json.dumps({"usuario": usuario.strip(), "senha": senha}, ensure_ascii=False)
@@ -114,7 +94,6 @@ def salvar_credenciais_seguras(usuario: str, senha: str) -> str:
 
 
 def carregar_credenciais_seguras() -> Tuple[str, str]:
-    """Carrega CPF e senha descriptografados do perfil do usuário, se existirem."""
     appdata = os.getenv("APPDATA") or os.path.expanduser("~")
     caminho = os.path.join(appdata, APP_NOME, "credenciais.dpapi")
     if not os.path.exists(caminho):
@@ -129,17 +108,15 @@ def carregar_credenciais_seguras() -> Tuple[str, str]:
 
 
 def salvar_config_usuario(
-    setor: str,
+    setor: str = "",
     modelo_docx_origem: Optional[str] = None,
     ollama_model: str = "llama3.1-8b",
     ollama_num_thread: int = 4,
     headless: bool = True,
     atribuicao_setor: str = "",
+    setores_usuario: Optional[List[str]] = None,
+    pasta_modelos_resposta: str = "",
 ) -> Dict[str, object]:
-    """
-    Grava as preferências do colega em %APPDATA%\\AgenteProtocolo\\config.json.
-    Se um .docx personalizado for informado, copia para a pasta de perfil do usuário.
-    """
     pasta = _garantir_pasta_appdata()
     caminho_modelo_usuario = ""
 
@@ -149,9 +126,17 @@ def salvar_config_usuario(
             shutil.copy2(modelo_docx_origem, destino_docx)
         caminho_modelo_usuario = destino_docx
 
+    lista_setores = [s.strip() for s in (setores_usuario or []) if s and s.strip()]
+    if not lista_setores and setor.strip():
+        lista_setores = [setor.strip()]
+
+    setor_principal = lista_setores[0] if lista_setores else ""
+
     dados = {
-        "SETOR_PROTOCOLO": setor.strip(),
+        "SETOR_PROTOCOLO": setor_principal,
+        "SETORES_USUARIO": lista_setores,
         "ATRIBUICAO_SETOR": atribuicao_setor.strip(),
+        "PASTA_MODELOS_RESPOSTA": pasta_modelos_resposta.strip(),
         "OLLAMA_MODEL": ollama_model.strip(),
         "OLLAMA_NUM_THREAD": int(ollama_num_thread),
         "HEADLESS": bool(headless),
@@ -164,7 +149,6 @@ def salvar_config_usuario(
 
 
 def carregar_config_usuario() -> Dict[str, object]:
-    """Lê %APPDATA%\\AgenteProtocolo\\config.json se existir."""
     appdata = os.getenv("APPDATA") or os.path.expanduser("~")
     caminho_cfg = os.path.join(appdata, APP_NOME, "config.json")
     if not os.path.exists(caminho_cfg):
@@ -177,7 +161,7 @@ def carregar_config_usuario() -> Dict[str, object]:
 
 
 def perfil_usuario_configurado() -> bool:
-    """Retorna True se o colega já completou a configuração inicial."""
     usuario, senha = carregar_credenciais_seguras()
     cfg = carregar_config_usuario()
-    return bool(usuario and senha and cfg.get("SETOR_PROTOCOLO"))
+    tem_setor = bool(cfg.get("SETOR_PROTOCOLO") or cfg.get("SETORES_USUARIO"))
+    return bool(usuario and senha and tem_setor)

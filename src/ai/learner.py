@@ -1,29 +1,46 @@
 import json
 import os
 import re
+import sys
 import time
 import unicodedata
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
+
 from config.settings import settings
 from src.browser.session import aplicar_baixa_prioridade_windows, get_browser_session
 from src.scraper.monitor import ProtocoloMonitor
 from src.utils.logger import get_logger
 from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
-from src.utils.user_profile import obter_pasta_recurso
 
 logger = get_logger(__name__)
 
 _STOPWORDS = {
     "de", "da", "do", "das", "dos", "para", "por", "com", "sem", "em", "no", "na",
     "nos", "nas", "ao", "aos", "a", "o", "as", "os", "e", "ou", "que", "um", "uma",
-    "solicitacao", "solicita", "protocolo", "oficio", "of", "gestao", "processo",
+    "solicitacao", "solicitação", "solicita", "protocolo", "oficio", "ofício", "of",
+    "gestao", "gestão", "processo", "referente", "sobre", "pelo", "pela", "pelos",
+    "pelas", "este", "esta", "esse", "essa", "presente", "autos", "fls", "memorando",
 }
 
 
-def _caminho_base_escrita() -> str:
+def _caminho_base_templates() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            cand = Path(meipass) / "templates" / "base_conhecimento_limpa.json"
+            if cand.exists():
+                return cand
+        base_dir = Path(sys.executable).resolve().parent
+    else:
+        base_dir = Path(__file__).resolve().parent.parent.parent
+    return base_dir / "templates" / "base_conhecimento_limpa.json"
+
+
+def _caminho_base_appdata() -> Path:
     os.makedirs(settings.PASTA_RELATORIOS, exist_ok=True)
-    return os.path.join(settings.PASTA_RELATORIOS, "base_conhecimento.json")
+    return Path(settings.PASTA_RELATORIOS) / "base_conhecimento_limpa.json"
 
 
 def _caminho_regras_md() -> str:
@@ -33,34 +50,56 @@ def _caminho_regras_md() -> str:
 
 def carregar_base_conhecimento() -> Dict[str, Any]:
     """
-    Carrega a base aprendida do usuário (%APPDATA%/relatorios/base_conhecimento.json).
-    Caso ainda não exista, tenta carregar a base pré-treinada empacotada em templates/.
+    Carrega a base limpa priorizando o arquivo mais atualizado entre
+    templates/base_conhecimento_limpa.json e PASTA_RELATORIOS/base_conhecimento_limpa.json.
     """
-    caminho_usuario = _caminho_base_escrita()
-    candidatos = [
-        caminho_usuario,
-        obter_pasta_recurso(os.path.join("templates", "base_conhecimento.json")),
-    ]
-    for arq in candidatos:
-        if arq and os.path.exists(arq):
-            try:
-                with open(arq, "r", encoding="utf-8") as f:
-                    dados = json.load(f)
-                if isinstance(dados, dict) and "casos" in dados:
-                    return dados
-            except Exception as e:
-                logger.warning(f"[Aprendizado] Falha ao ler {arq}: {e}")
+    candidatos = [_caminho_base_templates(), _caminho_base_appdata()]
+    existentes = [p for p in candidatos if p.exists()]
+
+    # Ordena pelo mais recentemente modificado para não perder casos já validados
+    existentes.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+
+    for arq in existentes:
+        try:
+            with open(arq, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+            if isinstance(dados, dict) and "casos" in dados:
+                dados.setdefault("protocolos_estudados", [])
+                return dados
+        except Exception as e:
+            logger.warning(f"[Aprendizado] Falha ao ler {arq}: {e}")
 
     return {"atualizado_em": "", "casos": [], "protocolos_estudados": []}
 
 
 def salvar_base_conhecimento(base: Dict[str, Any]) -> str:
+    """
+    Salva a base limpa no AppData (sempre gravável) e sincroniza com
+    templates/base_conhecimento_limpa.json para consumo imediato do analyzer.py.
+    """
     base["atualizado_em"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    caminho = _caminho_base_escrita()
-    with open(caminho, "w", encoding="utf-8") as f:
-        json.dump(base, f, ensure_ascii=False, indent=2)
-    logger.debug(f"[Aprendizado] Base salva em {caminho} ({len(base.get('casos', []))} casos).")
-    return caminho
+    conteudo = json.dumps(base, ensure_ascii=False, indent=2)
+
+    caminho_appdata = _caminho_base_appdata()
+    with open(caminho_appdata, "w", encoding="utf-8") as f:
+        f.write(conteudo)
+
+    caminho_tpl = _caminho_base_templates()
+    try:
+        caminho_tpl.parent.mkdir(parents=True, exist_ok=True)
+        with open(caminho_tpl, "w", encoding="utf-8") as f:
+            f.write(conteudo)
+        destino_principal = str(caminho_tpl)
+    except Exception as e:
+        logger.debug(f"[Aprendizado] Pasta templates somente leitura, mantendo apenas em AppData: {e}")
+        destino_principal = str(caminho_appdata)
+
+    ativos = sum(1 for c in base.get("casos", []) if c.get("tem_texto_real"))
+    logger.debug(
+        f"[Aprendizado] Base limpa salva em {destino_principal} "
+        f"(total={len(base.get('casos', []))} | ativos={ativos})."
+    )
+    return destino_principal
 
 
 def _remover_acentos(texto: str) -> str:
@@ -68,17 +107,27 @@ def _remover_acentos(texto: str) -> str:
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
 
 
+def anonimizar_texto_lgpd(texto: str) -> str:
+    """Mascara dados pessoais sensíveis (CPF, RG, e-mail, telefone) antes de persistir."""
+    if not texto:
+        return ""
+    limpo = texto
+    # CPF formatado ou 11 dígitos isolados
+    limpo = re.sub(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b", "[CPF]", limpo)
+    # RG padrão PR (ex: 12.345.678-9 ou 9.876.543-2)
+    limpo = re.sub(r"\b\d{1,2}\.\d{3}\.\d{3}-[\dXx]\b", "[RG]", limpo)
+    # E-mails
+    limpo = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "[EMAIL]", limpo)
+    # Telefones com DDD
+    limpo = re.sub(r"\(?\b\d{2}\)?\s*9?\d{4}-\d{4}\b", "[TELEFONE]", limpo)
+    return limpo.strip()
+
+
 def normalizar_assunto(palavra_chave: str = "", detalhamento: str = "") -> str:
-    """
-    Agrupa assuntos parecidos removendo números de ofício, datas e siglas finais variáveis
-    (ex: 'Usuários da VPN - DPC' e 'Usuários da VPN - BM' viram 'usuarios da vpn').
-    """
     bruto = detalhamento.strip() or palavra_chave.strip() or "geral"
     texto = _remover_acentos(bruto.lower())
-    # Remove números de ofício/processo/datas
     texto = re.sub(r"\bof\.?\s*\d+(/\d+)?\b", " ", texto)
     texto = re.sub(r"\b\d+[./-]?\d*\b", " ", texto)
-    # Remove sufixo após hífen quando for sigla curta de órgão (ex: - dpc, - bm, - deppen)
     texto = re.sub(r"\s+-\s*[a-z]{2,8}\s*$", "", texto)
     palavras = [p for p in re.findall(r"[a-z]+", texto) if p not in _STOPWORDS and len(p) > 2]
     if not palavras:
@@ -86,19 +135,49 @@ def normalizar_assunto(palavra_chave: str = "", detalhamento: str = "") -> str:
     return " ".join(palavras[:4]) or "assunto_geral"
 
 
+def _gerar_palavras_chave(tema: str, gatilho: str, chave_assunto: str) -> List[str]:
+    """
+    Gera lista de palavras-chave preservando acentuação natural para
+    compatibilidade direta com buscar_exemplo_semelhante() do analyzer.py.
+    """
+    fonte = f"{tema} {chave_assunto} {gatilho}".lower()
+    tokens = re.findall(r"[a-zà-ú]{4,}", fonte)
+    resultado: List[str] = []
+    vistos = set()
+
+    for tok in tokens:
+        if tok in _STOPWORDS or tok in vistos:
+            continue
+        vistos.add(tok)
+        resultado.append(tok)
+        sem_acento = _remover_acentos(tok)
+        if sem_acento != tok and sem_acento not in vistos:
+            vistos.add(sem_acento)
+            resultado.append(sem_acento)
+        if len(resultado) >= 10:
+            break
+
+    return resultado
+
+
 def selecionar_amostras_diversificadas(
     todos_registros: List[Dict[str, str]],
     base_existente: Dict[str, Any],
     max_por_tema: int = 2,
 ) -> List[Dict[str, str]]:
-    """
-    Seleciona apenas amostras variadas por assunto, ignorando protocolos já estudados
-    ou assuntos repetidos que já atingiram o limite de exemplos.
-    """
-    ja_estudados = set(base_existente.get("protocolos_estudados", []))
-    contagem_tema: Dict[str, int] = {}
-
+    ja_estudados = set(base_existente.get("protocolos_estudados", [])) | {
+        str(c.get("protocolo_limpo", "")).strip()
+        for c in base_existente.get("casos", [])
+        if c.get("protocolo_limpo")
+    }
     for caso in base_existente.get("casos", []):
+        if caso.get("protocolo_limpo"):
+            ja_estudados.add(str(caso["protocolo_limpo"]))
+
+    contagem_tema: Dict[str, int] = {}
+    for caso in base_existente.get("casos", []):
+        if not caso.get("tem_texto_real"):
+            continue
         chave = caso.get("chave_assunto") or normalizar_assunto(caso.get("tema", ""))
         contagem_tema[chave] = contagem_tema.get(chave, 0) + 1
 
@@ -132,10 +211,6 @@ def selecionar_amostras_diversificadas(
 
 
 def _limpar_ruido_eprotocolo(texto: str) -> str:
-    """
-    Remove carimbos repetitivos de assinatura digital e cabeçalhos/rodapés do e-Protocolo
-    para que a IA foque exclusivamente no conteúdo real dos pedidos e despachos.
-    """
     if not texto:
         return ""
     padroes_ruido = [
@@ -155,65 +230,104 @@ def _limpar_ruido_eprotocolo(texto: str) -> str:
     return limpo.strip()
 
 
+def _validar_despacho_real(texto_despacho: str) -> bool:
+    """
+    Garante que o texto extraído é um despacho administrativo real do setor,
+    e não uma meta-descrição da IA ou manifestação de órgão externo.
+    """
+    txt = (texto_despacho or "").strip()
+    if len(txt) < 85:
+        return False
+
+    txt_lower = txt.lower()
+    sinais_meta_descricao = [
+        "3ª pessoa",
+        "terceira pessoa",
+        "voz impessoal",
+        "estrutura formal",
+        "quantos pontos",
+        "expressões formais",
+        "o despacho utiliza",
+        "o servidor redigiu",
+        "padrão encontrado",
+        "decreto estadual nº 7304",
+        "validardocumento",
+        "não há conteúdo técnico real",
+    ]
+    if any(s in txt_lower for s in sinais_meta_descricao):
+        return False
+
+    # Evita capturar respostas escritas em nome de órgãos externos
+    vozes_externas = [
+        "a polícia civil do paraná manifesta-se",
+        "a policia civil do parana manifesta-se",
+        "a polícia militar do paraná manifesta-se",
+        "o corpo de bombeiros militar manifesta-se",
+    ]
+    if any(v in txt_lower for v in vozes_externas):
+        return False
+
+    return True
+
+
 def _resultado_aprendizado_valido(dados: Optional[Dict[str, Any]]) -> bool:
-    """Rejeita respostas em que um modelo pequeno ecou placeholders do prompt ou carimbos."""
     if not isinstance(dados, dict) or not dados.get("tem_conteudo_util"):
         return False
 
     tema = str(dados.get("tema", "")).strip()
     gatilho = str(dados.get("gatilho_pedido", "")).strip()
-    padrao = str(dados.get("padrao_resposta", "")).strip()
+    exemplo_real = str(dados.get("exemplo_despacho_real") or dados.get("padrao_resposta") or "").strip()
 
-    if len(tema) < 3 or len(gatilho) < 10 or len(padrao) < 20:
+    if len(tema) < 3 or len(gatilho) < 10:
         return False
 
-    trechos_proibidos = [
-        "nome curto da categoria",
-        "o que foi solicitado no despacho anterior",
-        "texto/estrutura real de como o servidor",
-        "condição observada para a decisão",
-        "decreto estadual nº 7304",
-        "validardocumento",
-        "não há conteúdo técnico real",
-    ]
-    tudo = f"{tema} {gatilho} {padrao}".lower()
-    return not any(p in tudo for p in trechos_proibidos)
+    return _validar_despacho_real(exemplo_real)
 
 
-def extrair_conhecimento_do_pdf(texto_pdf: str, metadados: Dict[str, str]) -> Optional[Dict[str, Any]]:
-    """
-    Analisa os despachos reais de um protocolo para aprender a lógica:
-    [Gatilho/Pedido] -> [Condição] -> [Decisão/Resposta Real].
-    """
+def extrair_conhecimento_do_pdf(
+    texto_pdf: str,
+    metadados: Dict[str, str],
+    andamentos_completo: str = "",
+) -> Optional[Dict[str, Any]]:
     inicio = time.perf_counter()
     numero = metadados.get("protocolo", metadados.get("protocolo_limpo", ""))
     caixa = metadados.get("caixa_setor", "")
-    logger.debug(f"[Aprendizado IA] Extraindo padrão de resposta do protocolo {numero} (caixa={caixa})...")
+    logger.debug(f"[Aprendizado IA] Extraindo despacho real do protocolo {numero} (caixa={caixa})...")
 
     texto_limpo = _limpar_ruido_eprotocolo(texto_pdf)
     if len(texto_limpo) < 80:
         logger.debug(f"[Aprendizado IA] Protocolo {numero} sem texto útil após limpeza de carimbos.")
         return None
 
-    prompt_sistema = """Você é um analista observando protocolos reais do sistema e-Protocolo (PR) para aprender COMO os servidores redigem os despachos MAIS FORMAIS e objetivos em resposta a cada tipo de demanda.
-Leia o histórico de despachos no texto abaixo e identifique se existe alguma resposta técnica ou administrativa formal e substantiva (ignore despachos vagos ou informais, 'Ciente' ou 'Encaminhe-se' vazio).
+    prompt_sistema = """Você é um extrator de precedentes administrativos do sistema e-Protocolo (PR) para o setor CTIC/SESP.
+Sua tarefa é localizar no texto abaixo um DESPACHO FORMAL E SUBSTANTIVO elaborado pela unidade técnica/administrativa (CTIC/SGD/SIS/SGTIC/SCC) em resposta a uma demanda.
+
+REGRAS ESTRITAS:
+1. Ignore despachos vazios ou meros encaminhamentos secos ("Ciente", "À consideração", "Encaminhe-se conforme solicitado" sem fundamentação).
+2. Ignore respostas assinadas por órgãos externos (ex.: PCPR, PMPR, CBMPR) falando em nome próprio; extraia apenas despachos do setor de TIC/Governança da SESP.
+3. No campo "exemplo_despacho_real", TRANSCREVA O TEXTO REAL DO DESPACHO encontrado no documento (limpando apenas carimbos de assinatura, cabeçalho e substituindo nomes/CPFs de pessoas físicas por [SERVIDOR] ou [CPF]). NÃO descreva o estilo — copie a redação oficial real!
 
 Responda OBRIGATORIAMENTE em JSON válido com exatamente estas 6 chaves:
-- "tem_conteudo_util": booleano (true se houver pedido + resposta formal substantiva; false se houver só 'Ciente' ou texto vazio)
-- "tema": string curta com a categoria real do assunto (ex: "Exclusão de VPN", "Acesso ao sistema BOU", "Indicação de Fiscal")
-- "gatilho_pedido": string resumindo em 1 a 2 frases impessoais o que foi solicitado no processo
-- "condicao_decisao": string indicando a condição que levou à decisão (ex: dados completos apresentados, faltou matrícula, competência de outro setor)
+- "tem_conteudo_util": booleano (true apenas se houver pedido claro + redação real de despacho substantivo do setor; false caso contrário)
+- "tema": string curta com a categoria real do assunto (ex: "Saneamento de Acessos ao Banco de Dados", "Adesão ao Termo de Sigilo", "Alteração de Plano de Trabalho PDTIC")
+- "gatilho_pedido": string resumindo em 1 a 2 frases impessoais o que foi solicitado no protocolo
+- "condicao_decisao": string indicando a condição que motivou a decisão (ex: "documentação completa apresentada", "manifestação técnica favorável", "competência de outra subdivisão")
 - "tipo_decisao": exatamente um de "ATENDIDO", "DEVOLVIDO_ORIGEM", "ENCAMINHADO_TERCEIRO", "CIENCIA_ARQUIVO"
-- "padrao_resposta": string descrevendo o padrão formal mais culto encontrado no despacho (3ª pessoa impessoal, quantos pontos de resumo/resposta foram usados conforme o tamanho do processo, expressões formais reais como "Trata-se...", "Informa-se que...", "Diante do exposto, encaminhe-se...", destino e eventual retorno dos autos — sem copiar carimbos de assinatura digital e sem usar "nós" ou "nossa caixa")
+- "exemplo_despacho_real": string contendo a transcrição limpa do despacho oficial real encontrado no texto (mínimo 2 frases formais)."""
 
-Nunca copie estas descrições; extraia apenas fatos reais presentes no texto do processo."""
+    bloco_andamentos = (
+        f"\n\nHistórico de andamentos (apoio secundário):\n{andamentos_completo[:1500]}"
+        if andamentos_completo
+        else ""
+    )
 
     mensagens = [
         {"role": "system", "content": prompt_sistema},
         {
             "role": "user",
             "content": (
-                f"Protocolo: {numero} | Caixa: {caixa} | Assunto na tabela: {metadados.get('detalhamento', '')}\n\n"
+                f"Protocolo: {numero} | Caixa: {caixa} | Assunto na tabela: {metadados.get('detalhamento', '')}"
+                f"{bloco_andamentos}\n\n"
                 f"Texto do processo:\n{texto_limpo[:16000]}"
             ),
         },
@@ -242,27 +356,27 @@ Nunca copie estas descrições; extraia apenas fatos reais presentes no texto do
 
 
 def gerar_markdown_regras(base: Dict[str, Any]) -> str:
-    """Gera um arquivo Markdown legível para o usuário revisar tudo que a IA aprendeu."""
     caminho_md = _caminho_regras_md()
-    casos = base.get("casos", [])
+    casos_ativos = [c for c in base.get("casos", []) if c.get("tem_texto_real")]
 
     linhas = [
-        "# 🎓 Base de Conhecimento Aprendida — e-Protocolo",
-        f"**Última atualização:** {base.get('atualizado_em', 'Agora')} | **Total de precedentes úteis:** {len(casos)}\n",
-        "> Este arquivo é usado automaticamente na redação de novos despachos. Você pode consultar ou revisar os padrões aprendidos abaixo.\n",
+        "# 🎓 Base de Conhecimento Limpa — e-Protocolo",
+        f"**Última atualização:** {base.get('atualizado_em', 'Agora')} | **Precedentes reais ativos:** {len(casos_ativos)}\n",
+        "> Este manual reflete exclusivamente os despachos reais anonimizados de `base_conhecimento_limpa.json`.\n",
         "---\n",
     ]
 
-    if not casos:
-        linhas.append("*Nenhum padrão útil registrado ainda. Execute o Modo Aprendizado nas caixas do setor.*\n")
+    if not casos_ativos:
+        linhas.append("*Nenhum precedente real ativo registrado ainda.*\n")
     else:
-        for i, c in enumerate(casos, start=1):
+        for i, c in enumerate(casos_ativos, start=1):
+            texto_ex = c.get("exemplo_despacho_real") or c.get("padrao_resposta", "")
             linhas.extend([
                 f"## {i}. {c.get('tema', 'Tema Geral')} (`{c.get('tipo_decisao', '')}`)",
                 f"- **Origem:** Protocolo `{c.get('protocolo', '')}` | Caixa `{c.get('caixa_setor', '')}`",
+                f"- **Palavras-chave:** `{', '.join(c.get('palavras_chave', []))}`",
                 f"- **Gatilho / Pedido:** {c.get('gatilho_pedido', '')}",
-                f"- **Condição para decidir:** {c.get('condicao_decisao', '')}",
-                f"- **Padrão de Resposta Aprendido:**\n```text\n{c.get('padrao_resposta', '')}\n```\n---\n",
+                f"- **Despacho Real de Referência:**\n```text\n{texto_ex}\n```\n---\n",
             ])
 
     with open(caminho_md, "w", encoding="utf-8") as f:
@@ -276,67 +390,32 @@ def buscar_exemplos_parecidos(
     assunto_tabela: str = "",
     top_k: int = 2,
     setor_usuario: str = "",
+    andamentos_completo: str = "",
 ) -> List[Dict[str, Any]]:
-    """
-    Busca em Python puro (em milissegundos, sem libs pesadas) os Top-K precedentes
-    mais parecidos na base aprendida para orientar a redação de um novo despacho,
-    priorizando casos da mesma caixa/setor do usuário quando houver empate.
-    """
+    """Mantido por compatibilidade caso algum módulo auxiliar consulte diretamente."""
     base = carregar_base_conhecimento()
-    casos = base.get("casos", [])
+    casos = [c for c in base.get("casos", []) if c.get("tem_texto_real") and c.get("exemplo_despacho_real")]
     if not casos:
         return []
 
-    codigo_setor_usuario = (setor_usuario or settings.SETOR_PROTOCOLO or "").split(" - ")[0].strip().upper()
-
-    consulta_norm = _remover_acentos(f"{assunto_tabela} {texto_protocolo[:2500]}".lower())
-    tokens_consulta = {
-        t for t in re.findall(r"[a-z]+", consulta_norm) if len(t) > 2 and t not in _STOPWORDS
-    }
-    if not tokens_consulta:
-        return casos[:top_k]
-
+    texto_busca = f"{assunto_tabela} {texto_protocolo[:4000]}".lower()
     ranqueados = []
     for caso in casos:
-        texto_caso = _remover_acentos(
-            f"{caso.get('tema', '')} {caso.get('chave_assunto', '')} "
-            f"{caso.get('gatilho_pedido', '')} {caso.get('condicao_decisao', '')}".lower()
-        )
-        tokens_caso = {
-            t for t in re.findall(r"[a-z]+", texto_caso) if len(t) > 2 and t not in _STOPWORDS
-        }
-        intersecao = tokens_consulta.intersection(tokens_caso)
-        if not intersecao:
-            continue
-        # Peso maior quando bate palavras do tema/assunto ou da mesma caixa do usuário
-        tokens_tema = set(re.findall(r"[a-z]+", _remover_acentos(caso.get("tema", "").lower())))
-        bonus_tema = len(tokens_consulta.intersection(tokens_tema)) * 2
-        caixa_caso = str(caso.get("caixa_setor", "")).strip().upper()
-        bonus_setor = 3 if (codigo_setor_usuario and caixa_caso and caixa_caso in codigo_setor_usuario) else 0
-        score = len(intersecao) + bonus_tema + bonus_setor
-        ranqueados.append((score, caso))
+        palavras = caso.get("palavras_chave", [])
+        matches = sum(1 for p in palavras if p in texto_busca)
+        if matches >= 2:
+            score = matches * 2 + (1 if setor_usuario and caso.get("caixa_setor") in setor_usuario else 0)
+            ranqueados.append((score, caso))
 
     ranqueados.sort(key=lambda x: x[0], reverse=True)
-    escolhidos = [item[1] for item in ranqueados[:top_k]]
-    logger.debug(
-        f"[RAG Busca] {len(escolhidos)} precedente(s) selecionado(s) de {len(casos)} casos aprendidos."
-    )
-    return escolhidos
+    return [item[1] for item in ranqueados[:top_k]]
 
 
 def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int = 15) -> str:
-    """
-    Orquestrador completo do Modo Aprendizado:
-    1) Faz login seguro via .env / DPAPI;
-    2) Percorre TODAS as caixas disponíveis em #codLocal sem trava de responsável;
-    3) Seleciona apenas amostras variadas (ignorando assuntos repetidos), limitadas por sessão;
-    4) Baixa cada amostra, extrai o par [Pedido -> Decisão -> Resposta] e apaga o PDF temp;
-    5) Atualiza base_conhecimento.json e regras_aprendidas.md.
-    """
     aplicar_baixa_prioridade_windows()
     inicio_total = time.perf_counter()
     logger.info("============================================================")
-    logger.info("=== INICIANDO MODO APRENDIZADO MULTI-CAIXA (e-PROTOCOLO) ===")
+    logger.info("=== INICIANDO MODO APRENDIZADO LIMPO (e-PROTOCOLO) ===")
     logger.info("============================================================")
 
     base = carregar_base_conhecimento()
@@ -391,27 +470,45 @@ def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int
                 salvar_base_conhecimento(base)
                 continue
 
-            conhecimento = extrair_conhecimento_do_pdf(texto_pdf, reg)
+            conhecimento = extrair_conhecimento_do_pdf(
+                texto_pdf,
+                reg,
+                andamentos_completo=monitor.ultimo_andamentos_extraido,
+            )
             if conhecimento and conhecimento.get("tem_conteudo_util"):
+                tema_limpo = anonimizar_texto_lgpd(str(conhecimento.get("tema", "Geral")))
+                gatilho_limpo = anonimizar_texto_lgpd(str(conhecimento.get("gatilho_pedido", "")))
+                condicao_limpa = anonimizar_texto_lgpd(str(conhecimento.get("condicao_decisao", "")))
+                despacho_real = anonimizar_texto_lgpd(
+                    str(conhecimento.get("exemplo_despacho_real") or conhecimento.get("padrao_resposta") or "")
+                )
+                palavras_chave = _gerar_palavras_chave(
+                    tema_limpo, gatilho_limpo, reg.get("chave_assunto", "")
+                )
+
                 base["casos"].append({
                     "protocolo": reg.get("protocolo", num),
                     "protocolo_limpo": num,
                     "caixa_setor": reg.get("caixa_setor", ""),
                     "chave_assunto": reg.get("chave_assunto", ""),
-                    "tema": conhecimento.get("tema", "Geral"),
-                    "gatilho_pedido": conhecimento.get("gatilho_pedido", ""),
-                    "condicao_decisao": conhecimento.get("condicao_decisao", ""),
-                    "tipo_decisao": conhecimento.get("tipo_decisao", ""),
-                    "padrao_resposta": conhecimento.get("padrao_resposta", ""),
+                    "tema": tema_limpo,
+                    "palavras_chave": palavras_chave,
+                    "gatilho_pedido": gatilho_limpo,
+                    "condicao_decisao": condicao_limpa,
+                    "tipo_decisao": str(conhecimento.get("tipo_decisao", "ATENDIDO")).strip(),
+                    "tem_texto_real": True,
+                    "exemplo_despacho_real": despacho_real,
                 })
                 novos_aprendidos += 1
+                logger.info(f"[Aprendizado +1] Precedente real adicionado: '{tema_limpo}' ({len(palavras_chave)} keywords).")
 
             salvar_base_conhecimento(base)
 
     caminho_md = gerar_markdown_regras(base)
     duracao = time.perf_counter() - inicio_total
+    ativos_total = sum(1 for c in base.get("casos", []) if c.get("tem_texto_real"))
     logger.info(
-        f"=== MODO APRENDIZADO CONCLUÍDO em {duracao:.1f}s | "
-        f"Novos precedentes: {novos_aprendidos} | Total na base: {len(base['casos'])} ==="
+        f"=== MODO APRENDIZADO LIMPO CONCLUÍDO em {duracao:.1f}s | "
+        f"Novos precedentes: {novos_aprendidos} | Ativos na base limpa: {ativos_total} ==="
     )
     return caminho_md

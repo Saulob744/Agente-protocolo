@@ -1,10 +1,8 @@
-import json
 import os
 import subprocess
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-import urllib.request
 from config.settings import carregar_settings, settings
 from main import run_agent
 from src.ai.learner import executar_aprendizado_setores
@@ -26,7 +24,6 @@ logger = get_logger(__name__)
 
 
 def notificar_windows(titulo: str, mensagem: str) -> None:
-    """Exibe uma notificação nativa no canto da tela do Windows sem dependências extras."""
     if os.name != "nt":
         return
     titulo_esc = titulo.replace("'", "''")
@@ -49,7 +46,6 @@ def notificar_windows(titulo: str, mensagem: str) -> None:
 
 
 def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
-    """Garante que o Ollama esteja ativo (iniciando 'ollama serve' se precisar) e checa modelos."""
     ativo, msg_srv = garantir_ollama_ativo(base_url)
     if not ativo:
         return False, msg_srv
@@ -57,10 +53,7 @@ def verificar_ollama_local(base_url: str) -> tuple[bool, str]:
     modelos = listar_modelos_ollama(base_url)
     if modelos:
         return True, f"Ollama ativo! Modelos disponíveis: {', '.join(modelos)}"
-    return (
-        False,
-        "SEM_MODELO",
-    )
+    return False, "SEM_MODELO"
 
 
 class AgenteProtocoloApp:
@@ -107,12 +100,9 @@ class AgenteProtocoloApp:
         for w in self.root.winfo_children():
             w.destroy()
 
-    # =====================================================================
-    # TELA 1: CONFIGURAÇÃO INICIAL / CREDENCIAIS + MODELO WORD
-    # =====================================================================
     def _mostrar_tela_configuracao(self, primeira_vez: bool = False):
         self._limpar_tela()
-        self._centralizar_janela(500, 540, discreto_canto=False)
+        self._centralizar_janela(540, 690, discreto_canto=False)
 
         usuario_atual, senha_atual = carregar_credenciais_seguras()
         cfg_atual = carregar_config_usuario()
@@ -126,15 +116,23 @@ class AgenteProtocoloApp:
             container,
             text="Suas credenciais são criptografadas com segurança nativa do Windows (DPAPI).",
             style="Sub.TLabel",
-        ).pack(anchor="w", pady=(2, 12))
+        ).pack(anchor="w", pady=(2, 10))
 
         var_cpf = tk.StringVar(value=usuario_atual or settings.USUARIO_PROTOCOLO)
         var_senha = tk.StringVar(value=senha_atual or settings.SENHA_PROTOCOLO)
-        var_setor = tk.StringVar(value=str(cfg_atual.get("SETOR_PROTOCOLO") or settings.SETOR_PROTOCOLO))
+        var_nova_caixa = tk.StringVar()
         var_atribuicao = tk.StringVar(value=str(cfg_atual.get("ATRIBUICAO_SETOR") or settings.ATRIBUICAO_SETOR))
         var_modelo_ia = tk.StringVar(value=str(cfg_atual.get("OLLAMA_MODEL") or settings.OLLAMA_MODEL))
         var_threads = tk.StringVar(value=str(cfg_atual.get("OLLAMA_NUM_THREAD") or settings.OLLAMA_NUM_THREAD))
         var_docx = tk.StringVar(value=str(cfg_atual.get("CAMINHO_MODELO_USUARIO") or ""))
+        var_pasta_modelos = tk.StringVar(
+            value=str(cfg_atual.get("PASTA_MODELOS_RESPOSTA") or settings.PASTA_MODELOS_RESPOSTA)
+        )
+
+        setores_iniciais = cfg_atual.get("SETORES_USUARIO") or settings.SETORES_USUARIO
+        if not setores_iniciais:
+            setor_legado = str(cfg_atual.get("SETOR_PROTOCOLO") or settings.SETOR_PROTOCOLO).strip()
+            setores_iniciais = [setor_legado] if setor_legado else []
 
         def adicionar_campo(rotulo: str, var: tk.StringVar, secreto: bool = False):
             ttk.Label(container, text=rotulo, style="Campo.TLabel").pack(anchor="w", pady=(6, 2))
@@ -144,7 +142,49 @@ class AgenteProtocoloApp:
 
         adicionar_campo("CPF / Usuário do e-Protocolo:", var_cpf)
         adicionar_campo("Senha do e-Protocolo:", var_senha, secreto=True)
-        adicionar_campo("Setor / Subdivisão (ex: SESP/CTIC/SGD):", var_setor)
+
+        ttk.Label(
+            container,
+            text="Minhas Caixas / Setores (adicione uma ou mais, ex: SESP/CTIC/SGD):",
+            style="Campo.TLabel",
+        ).pack(anchor="w", pady=(8, 2))
+
+        linha_add_caixa = ttk.Frame(container, style="Card.TFrame")
+        linha_add_caixa.pack(fill="x")
+        entry_caixa = ttk.Entry(linha_add_caixa, textvariable=var_nova_caixa)
+        entry_caixa.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        linha_lista_caixas = ttk.Frame(container, style="Card.TFrame")
+        linha_lista_caixas.pack(fill="x", pady=(4, 2))
+        lista_caixas = tk.Listbox(linha_lista_caixas, height=3, activestyle="none")
+        lista_caixas.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        for s in setores_iniciais:
+            if s and str(s).strip():
+                lista_caixas.insert(tk.END, str(s).strip())
+
+        def adicionar_caixa():
+            valor = var_nova_caixa.get().strip()
+            if not valor:
+                return
+            existentes = [lista_caixas.get(i).upper() for i in range(lista_caixas.size())]
+            if valor.upper() not in existentes:
+                lista_caixas.insert(tk.END, valor)
+            var_nova_caixa.set("")
+
+        def remover_caixa():
+            sel = lista_caixas.curselection()
+            for idx in reversed(sel):
+                lista_caixas.delete(idx)
+
+        entry_caixa.bind("<Return>", lambda _e: adicionar_caixa())
+        ttk.Button(linha_add_caixa, text="+ Adicionar", style="Secundario.TButton", command=adicionar_caixa).pack(
+            side="right"
+        )
+        ttk.Button(linha_lista_caixas, text="Remover", style="Secundario.TButton", command=remover_caixa).pack(
+            side="right", anchor="n"
+        )
+
         adicionar_campo("Atribuição / Papel do Setor (ex: Governança de Dados, Sistemas, Contratos):", var_atribuicao)
 
         linha_ia = ttk.Frame(container, style="Card.TFrame")
@@ -167,9 +207,33 @@ class AgenteProtocoloApp:
 
         ttk.Label(
             container,
-            text="Modelo de Despacho Word (.docx) personalizado (opcional — deixe vazio p/ usar o padrão):",
+            text="Pasta com seus Modelos de Resposta (.pdf, .docx, .txt, .md) — opcional:",
             style="Campo.TLabel",
-        ).pack(anchor="w", pady=(10, 2))
+        ).pack(anchor="w", pady=(8, 2))
+
+        linha_pasta_modelos = ttk.Frame(container, style="Card.TFrame")
+        linha_pasta_modelos.pack(fill="x")
+        ttk.Entry(linha_pasta_modelos, textvariable=var_pasta_modelos).pack(
+            side="left", fill="x", expand=True, padx=(0, 6)
+        )
+
+        def escolher_pasta_modelos():
+            pasta = filedialog.askdirectory(title="Selecione a pasta com seus modelos de resposta")
+            if pasta:
+                var_pasta_modelos.set(pasta)
+
+        ttk.Button(
+            linha_pasta_modelos, text="Limpar", style="Secundario.TButton", command=lambda: var_pasta_modelos.set("")
+        ).pack(side="right")
+        ttk.Button(
+            linha_pasta_modelos, text="Procurar...", style="Secundario.TButton", command=escolher_pasta_modelos
+        ).pack(side="right", padx=(0, 4))
+
+        ttk.Label(
+            container,
+            text="Modelo de Despacho Word (.docx) personalizado (opcional — vazio usa o padrão):",
+            style="Campo.TLabel",
+        ).pack(anchor="w", pady=(8, 2))
 
         linha_docx = ttk.Frame(container, style="Card.TFrame")
         linha_docx.pack(fill="x")
@@ -185,8 +249,8 @@ class AgenteProtocoloApp:
 
         ttk.Button(linha_docx, text="Procurar...", style="Secundario.TButton", command=escolher_docx).pack(side="right")
 
-        lbl_status_ollama = ttk.Label(container, text="", style="Sub.TLabel", wraplength=440)
-        lbl_status_ollama.pack(anchor="w", pady=(8, 4))
+        lbl_status_ollama = ttk.Label(container, text="", style="Sub.TLabel", wraplength=480)
+        lbl_status_ollama.pack(anchor="w", pady=(6, 4))
 
         def testar_ollama():
             ok, msg = verificar_ollama_local(settings.OLLAMA_BASE_URL)
@@ -205,9 +269,12 @@ class AgenteProtocoloApp:
         def salvar_e_continuar():
             cpf = var_cpf.get().strip()
             senha = var_senha.get()
-            setor = var_setor.get().strip()
-            if not cpf or not senha or not setor:
-                messagebox.showwarning("Campos obrigatórios", "Preencha CPF, Senha e Setor para continuar.")
+            if var_nova_caixa.get().strip():
+                adicionar_caixa()
+            setores = [lista_caixas.get(i).strip() for i in range(lista_caixas.size()) if lista_caixas.get(i).strip()]
+
+            if not cpf or not senha or not setores:
+                messagebox.showwarning("Campos obrigatórios", "Preencha CPF, Senha e ao menos uma Caixa para continuar.")
                 return
             try:
                 threads_int = max(1, int(var_threads.get().strip() or "4"))
@@ -216,15 +283,16 @@ class AgenteProtocoloApp:
 
             salvar_credenciais_seguras(cpf, senha)
             salvar_config_usuario(
-                setor=setor,
+                setor=setores[0],
+                setores_usuario=setores,
                 atribuicao_setor=var_atribuicao.get().strip(),
+                pasta_modelos_resposta=var_pasta_modelos.get().strip(),
                 modelo_docx_origem=var_docx.get().strip() or None,
                 ollama_model=var_modelo_ia.get().strip() or "llama3.1-8b",
                 ollama_num_thread=threads_int,
                 headless=True,
             )
 
-            # Atualiza o objeto settings na memória imediatamente
             novas = carregar_settings()
             for campo in type(novas).model_fields:
                 setattr(settings, campo, getattr(novas, campo))
@@ -233,7 +301,7 @@ class AgenteProtocoloApp:
             self._mostrar_popup_diario()
 
         botoes = ttk.Frame(container, style="Card.TFrame")
-        botoes.pack(fill="x", pady=(12, 0))
+        botoes.pack(fill="x", pady=(10, 0))
         ttk.Button(botoes, text="Testar Ollama", style="Secundario.TButton", command=testar_ollama).pack(side="left")
         if not primeira_vez:
             ttk.Button(
@@ -243,21 +311,20 @@ class AgenteProtocoloApp:
             side="right"
         )
 
-    # =====================================================================
-    # TELA 2: POP-UP DISCRETO DE INICIALIZAÇÃO (3 OPÇÕES)
-    # =====================================================================
     def _mostrar_popup_diario(self):
         self._limpar_tela()
-        self._centralizar_janela(430, 315, discreto_canto=True)
+        self._centralizar_janela(430, 325, discreto_canto=True)
 
         container = ttk.Frame(self.root, style="Card.TFrame", padding=18)
         container.pack(fill="both", expand=True, padx=12, pady=12)
 
+        caixas_txt = ", ".join(settings.SETORES_USUARIO) if settings.SETORES_USUARIO else settings.SETOR_PROTOCOLO
         ttk.Label(container, text="Agente de Triagem — e-Protocolo", style="Titulo.TLabel").pack(anchor="w")
         ttk.Label(
             container,
-            text=f"Setor ativo: {settings.SETOR_PROTOCOLO}\nEscolha como o agente deve atuar agora:",
+            text=f"Caixas ativas: {caixas_txt}\nEscolha como o agente deve atuar agora:",
             style="Sub.TLabel",
+            wraplength=380,
         ).pack(anchor="w", pady=(4, 12))
 
         ttk.Button(
@@ -291,9 +358,6 @@ class AgenteProtocoloApp:
         ).pack(side="left")
         ttk.Button(rodape, text="Agora não", style="Secundario.TButton", command=self.root.destroy).pack(side="right")
 
-    # =====================================================================
-    # TELA 3: EXECUÇÃO EM SEGUNDO PLANO + DOWNLOAD AUTOMÁTICO + NOTIFICAÇÃO
-    # =====================================================================
     def _baixar_modelo_e_iniciar(self, modelo_alvo: str, modo_rapido: bool):
         self._limpar_tela()
         self._centralizar_janela(430, 200, discreto_canto=True)
@@ -332,7 +396,6 @@ class AgenteProtocoloApp:
         if not ok:
             if msg_ollama == "SEM_MODELO":
                 modelo_padrao_dl = settings.OLLAMA_MODEL_RAPIDO if modo_rapido else settings.OLLAMA_MODEL
-                # Se o modelo configurado for customizado local, sugere baixar o oficial leve llama3.2:latest
                 if modelo_padrao_dl == "llama3.1-8b":
                     modelo_padrao_dl = "llama3.2:latest"
                 if messagebox.askyesno(
@@ -353,12 +416,11 @@ class AgenteProtocoloApp:
 
         modo_txt = "Resumo Rápido" if modo_rapido else "Análise Completa + Despacho (.docx)"
         ttk.Label(container, text="Triagem em Segundo Plano", style="Titulo.TLabel").pack(anchor="w")
-        lbl_info = ttk.Label(
+        ttk.Label(
             container,
             text=f"Modo: {modo_txt}\nTrabalhando sem travar seu PC (CPU limitada a {settings.OLLAMA_NUM_THREAD} threads)...",
             style="Sub.TLabel",
-        )
-        lbl_info.pack(anchor="w", pady=(6, 12))
+        ).pack(anchor="w", pady=(6, 12))
 
         barra = ttk.Progressbar(container, mode="indeterminate")
         barra.pack(fill="x", pady=(0, 12))

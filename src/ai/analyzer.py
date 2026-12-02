@@ -1,13 +1,15 @@
 import json
 import os
 import re
+import sys
 import time
 import urllib.error
-import urllib.request
 from datetime import datetime
-from typing import Dict, Optional
+from pathlib import Path
+from typing import Dict, List, Optional
+
 from config.settings import settings
-from src.ai.learner import buscar_exemplos_parecidos
+from src.ai.response_template import buscar_modelos_usuario
 from src.utils.doc_generator import gerar_despacho_docx
 from src.utils.logger import get_logger
 from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
@@ -15,33 +17,151 @@ from src.utils.ollama_client import chamar_ollama_chat, extrair_json_seguro
 logger = get_logger(__name__)
 
 
-def _autoencaminhamento_detectado(dados_ia: Dict[str, object], setor_usuario: str) -> bool:
-    """Detecta se a IA sugeriu encaminhar o processo de volta para o próprio setor do usuário."""
-    if not isinstance(dados_ia, dict) or not setor_usuario:
+def _obter_setores_ativos() -> List[str]:
+    if settings.SETORES_USUARIO:
+        return [s.strip() for s in settings.SETORES_USUARIO if s and s.strip()]
+    if settings.SETOR_PROTOCOLO and settings.SETOR_PROTOCOLO.strip():
+        return [settings.SETOR_PROTOCOLO.strip()]
+    return []
+
+
+def _autoencaminhamento_detectado(dados_ia: Dict[str, object], setores_usuario: List[str]) -> bool:
+    if not isinstance(dados_ia, dict) or not setores_usuario:
         return False
 
-    codigo = setor_usuario.split(" - ")[0].strip().lower()
-    sigla_final = codigo.split("/")[-1].strip() if "/" in codigo else codigo
-    nome_desc = setor_usuario.split(" - ", 1)[1].strip().lower() if " - " in setor_usuario else ""
+    termos_genericos = {
+        "sesp", "ctic", "dgsp", "subdivisao", "subdivisão", "coordenacao", "coordenação",
+        "divisao", "divisão", "setor", "area", "área", "gestao", "gestão", "dados",
+        "tecnologia", "informacao", "informação", "comunicacao", "comunicação",
+        "para", "com", "dos", "das", "geral", "analise", "análise",
+    }
 
-    alvos_proprios = {a for a in (codigo, sigla_final, nome_desc) if len(a) >= 3}
-    if "governança" in setor_usuario.lower() or "sgd" in codigo:
-        alvos_proprios.update({"coordenação-geral de governança", "subdivisão de governança de dados", "à governança"})
+    # Bloqueia destinos vagos que apontam para o órgão-pai sem subdivisão específica
+    destinos_vagos_proibidos = {
+        "secretaria da seguranca publica",
+        "secretaria da segurança pública",
+        "secretaria de estado da seguranca publica",
+        "secretaria de estado da segurança pública",
+        "sesp",
+        "ctic",
+        "centro de tecnologia da informacao e comunicacao",
+        "centro de tecnologia da informação e comunicação",
+    }
+
+    alvos_proprios = set()
+    for setor_usuario in setores_usuario:
+        codigo = setor_usuario.split(" - ")[0].strip().lower()
+        sigla_final = codigo.split("/")[-1].strip() if "/" in codigo else codigo
+        nome_desc = setor_usuario.split(" - ", 1)[1].strip().lower() if " - " in setor_usuario else ""
+
+        for termo in (codigo, sigla_final, nome_desc):
+            if len(termo) >= 3 and termo not in termos_genericos:
+                alvos_proprios.add(termo)
+
+        for palavra in re.findall(r"[a-zà-ú]{4,}", nome_desc):
+            if palavra not in termos_genericos:
+                alvos_proprios.add(palavra)
 
     destino = str(dados_ia.get("destino_sugerido") or "").lower()
-    if any(alvo in destino for alvo in alvos_proprios):
+    destino_limpo = re.sub(r"[^a-zà-ú0-9/\s-]", "", destino).strip()
+    if destino_limpo in destinos_vagos_proibidos:
+        return True
+
+    if any(re.search(rf"\b{re.escape(alvo)}\b", destino) or (len(alvo) >= 6 and alvo in destino) for alvo in alvos_proprios):
         return True
 
     resp = dados_ia.get("resposta_passos") or dados_ia.get("corpo_resposta") or ""
-    if isinstance(resp, list):
-        resp_txt = " ".join(str(x) for x in resp).lower()
-    else:
-        resp_txt = str(resp).lower()
+    resp_txt = " ".join(str(x) for x in resp).lower() if isinstance(resp, list) else str(resp).lower()
 
     if any(v in resp_txt for v in ("encaminhe-se", "encaminha-se", "remeta-se", "envie-se")):
-        if any(alvo in resp_txt for alvo in alvos_proprios):
+        if any(re.search(rf"\b{re.escape(alvo)}\b", resp_txt) or (len(alvo) >= 6 and alvo in resp_txt) for alvo in alvos_proprios):
             return True
+        if any(re.search(rf"(?:à|ao|para\s+a?)\s*{re.escape(vago)}(?!\s*/)\b", resp_txt) for vago in destinos_vagos_proibidos):
+            return True
+
     return False
+
+
+def buscar_exemplo_semelhante(
+    texto_protocolo: str,
+    setores_ativos: str,
+    assunto_tabela: str = "",
+) -> str:
+    """
+    Busca na base limpa o caso real mais parecido com o protocolo atual
+    usando palavras-chave + bônus se pertencer a uma das caixas ativas.
+    """
+    if getattr(sys, "frozen", False):
+        base_dir = Path(getattr(sys, "_MEIPASS", None) or Path(sys.executable).resolve().parent)
+    else:
+        base_dir = Path(__file__).resolve().parent.parent.parent
+
+    candidatos_base = [
+        Path(settings.PASTA_RELATORIOS) / "base_conhecimento_limpa.json",
+        base_dir / "templates" / "base_conhecimento_limpa.json",
+        Path(sys.executable).resolve().parent / "templates" / "base_conhecimento_limpa.json",
+    ]
+    existentes = [p for p in candidatos_base if p.exists()]
+    if not existentes:
+        return ""
+    existentes.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    caminho_base = existentes[0]
+
+    try:
+        with open(caminho_base, "r", encoding="utf-8") as f:
+            dados = json.load(f)
+    except Exception:
+        return ""
+
+    texto_busca = f"{assunto_tabela} {texto_protocolo}".lower()
+    melhor_caso = None
+    melhor_pontuacao = 0
+
+    for caso in dados.get("casos", []):
+        if not caso.get("tem_texto_real") or not caso.get("exemplo_despacho_real"):
+            continue
+
+        palavras = caso.get("palavras_chave", [])
+        matches = sum(1 for p in palavras if p in texto_busca)
+
+        if matches < 2:
+            continue
+
+        pontuacao = matches * 2
+        caixa_caso = caso.get("caixa_setor", "").strip()
+        if caixa_caso and caixa_caso in setores_ativos:
+            pontuacao += 1
+
+        if pontuacao > melhor_pontuacao:
+            melhor_pontuacao = pontuacao
+            melhor_caso = caso
+
+    if not melhor_caso:
+        return ""
+
+    return (
+        "\n\nPRECEDENTE REAL DO SETOR PARA CASO SEMELHANTE (ESPELHE ESTE ESTILO):\n"
+        f"- Tema semelhante: {melhor_caso.get('tema')}\n"
+        f"- Pedido original: {melhor_caso.get('gatilho_pedido')}\n"
+        f"- Como o setor respondeu na prática: \"{melhor_caso.get('exemplo_despacho_real')}\"\n"
+        "Imite a estrutura formal, o tom impessoal e o vocabulário acima ao redigir a resposta "
+        "(adaptando apenas os fatos para o protocolo atual)."
+    )
+
+
+def _formatar_bloco_modelos(modelos_usuario: List[object]) -> str:
+    if not modelos_usuario:
+        return ""
+
+    partes = ["\n\nMODELOS PADRÃO DO USUÁRIO:"]
+    for idx, mod in enumerate(modelos_usuario, start=1):
+        if isinstance(mod, dict):
+            nome = mod.get("nome") or mod.get("titulo") or f"Modelo {idx}"
+            conteudo = mod.get("conteudo") or mod.get("texto") or str(mod)
+            partes.append(f"- [{nome}]: {conteudo}")
+        else:
+            partes.append(f"- [Modelo {idx}]: {str(mod).strip()}")
+    return "\n".join(partes)
 
 
 class ProtocoloAIAnalyzer:
@@ -57,9 +177,6 @@ class ProtocoloAIAnalyzer:
             f"[Init] ProtocoloAIAnalyzer pronto | modelo={self.model} | threads={settings.OLLAMA_NUM_THREAD} | url={self.base_url}"
         )
 
-    # =====================================================================
-    # MEMÓRIA DE LONGO PRAZO (EVITA REPROCESSAR O QUE NÃO TEVE MOVIMENTO)
-    # =====================================================================
     def carregar_indice(self) -> Dict[str, Dict[str, str]]:
         if not os.path.exists(self.caminho_indice):
             return {}
@@ -82,7 +199,6 @@ class ProtocoloAIAnalyzer:
         if not registro:
             return False
 
-        # Se a data de envio na tabela mudou, significa que houve novo despacho -> reanalisar tudo!
         if data_envio and registro.get("data_envio") and registro.get("data_envio") != data_envio:
             logger.debug(f"[Memória] Protocolo {numero_limpo} teve nova movimentação ({data_envio}).")
             return False
@@ -91,7 +207,6 @@ class ProtocoloAIAnalyzer:
         if not (caminho_md and os.path.exists(caminho_md)):
             return False
 
-        # Se o usuário pediu Análise Completa + Despacho (.docx), só considera concluído se o .docx já existir
         if exigir_docx and registro.get("modo") != "ALERTA_ASSINATURA":
             caminho_docx = registro.get("arquivo_docx", "")
             if not caminho_docx and str(registro.get("arquivo", "")).lower().endswith(".docx"):
@@ -128,7 +243,6 @@ class ProtocoloAIAnalyzer:
         logger.debug(f"[Memória] Protocolo {numero_limpo} gravado no índice permanente (docx={bool(caminho_docx)}).")
 
     def _extrair_campos_de_markdown(self, caminho_md: str) -> Optional[Dict[str, str]]:
-        """Lê assunto, resumo_breve e corpo_resposta de um resumo_*.md já salvo."""
         if not os.path.exists(caminho_md):
             return None
         try:
@@ -162,10 +276,6 @@ class ProtocoloAIAnalyzer:
         numero_protocolo: str,
         metadados: Optional[Dict[str, str]] = None,
     ) -> str:
-        """
-        Se o protocolo já foi resumido anteriormente (e não teve nova movimentação),
-        aproveita os dados já extraídos para gerar o .docx em segundos sem rebaixar PDF nem chamar a IA.
-        """
         numero_limpo = re.sub(r"\D", "", numero_protocolo)
         metadados = metadados or {}
         protocolo_formatado = metadados.get("protocolo", numero_protocolo)
@@ -196,7 +306,6 @@ class ProtocoloAIAnalyzer:
             logger.warning(f"[DOCX] Modelo Word não encontrado ao aproveitar resumo: {e}")
             return ""
 
-        # Atualiza a linha do arquivo .md apontando o .docx recém-criado
         if os.path.exists(caminho_md):
             with open(caminho_md, "r", encoding="utf-8") as f:
                 conteudo_md = f.read()
@@ -229,9 +338,6 @@ class ProtocoloAIAnalyzer:
         logger.info(f"[Aproveitamento Rápido] Despacho .docx gerado sem rechamar IA -> {caminho_docx}")
         return caminho_docx
 
-    # =====================================================================
-    # SALA SEPARADA DE ANÁLISE (GERAR_DESPACHO vs ALERTA_ASSINATURA)
-    # =====================================================================
     def analisar_protocolo(
         self,
         numero_protocolo: str,
@@ -241,24 +347,20 @@ class ProtocoloAIAnalyzer:
         gerar_docx: bool = True,
         modelo_override: Optional[str] = None,
     ) -> str:
-        """
-        Analisa o PDF em chamada isolada ao Ollama (sem poluir a memória de navegação):
-        - GERAR_DESPACHO: Recebe JSON estruturado, gera o .docx oficial (templates/despacho_modelo.docx)
-          e salva também o resumo .md para o painel consolidado.
-        - ALERTA_ASSINATURA: Produz Alerta curto de 2-3 linhas em Markdown (sem gerar .docx).
-        """
         inicio = time.perf_counter()
         numero_limpo = re.sub(r"\D", "", numero_protocolo)
         metadados = metadados or {}
         protocolo_formatado = metadados.get("protocolo", numero_protocolo)
         modo = (modo or "GERAR_DESPACHO").upper().strip()
+        setores_ativos = _obter_setores_ativos()
+        setores_txt = ", ".join(setores_ativos) or settings.SETOR_PROTOCOLO
 
         logger.debug(
             f"[Debug Entrada] analisar_protocolo | num={numero_limpo} | modo={modo} | chars_pdf={len(texto_documento)}"
         )
 
-        # Limita o tamanho bruto por segurança para nunca estourar num_ctx em textos densos
         trecho_seguro = texto_documento[:18000]
+        eh_extenso = len(trecho_seguro) > 6000
         contexto_tabela = (
             f" Protocolo formatado: {protocolo_formatado}\n"
             f" Aba de origem: {metadados.get('origem_aba', 'N/I')}\n"
@@ -268,7 +370,7 @@ class ProtocoloAIAnalyzer:
         )
 
         if modo == "ALERTA_ASSINATURA":
-            prompt_sistema = f"""Você é um analista sênior de triagem no sistema e-Protocolo do Estado do Paraná ({settings.SETOR_PROTOCOLO}).
+            prompt_sistema = f"""Você é um analista sênior de triagem no sistema e-Protocolo do Estado do Paraná ({setores_txt}).
 Este protocolo possui PENDÊNCIA DE ASSINATURA na caixa do usuário (NÃO cabe elaborar um novo despacho agora).
 
 Sua missão é gerar APENAS um alerta rápido e claro no seguinte formato Markdown:
@@ -282,89 +384,135 @@ Sua missão é gerar APENAS um alerta rápido e claro no seguinte formato Markdo
 
 Seja estritamente fiel aos fatos do documento."""
         else:
-            # Busca até 2 precedentes aprendidos do setor para guiar decisão e estilo da resposta
-            precedentes = buscar_exemplos_parecidos(
+            atribuicao_efetiva = (
+                settings.ATRIBUICAO_SETOR.strip()
+                if getattr(settings, "ATRIBUICAO_SETOR", "") and settings.ATRIBUICAO_SETOR.strip()
+                else "Análise técnica, governança de TIC e encaminhamento administrativo de demandas do setor."
+            )
+
+            if eh_extenso:
+                regra_tamanho = (
+                    "Processo extenso: produza 2 ou 3 itens objetivos em 'resumo_passos' "
+                    "e 1 ou 2 itens em 'resposta_passos'."
+                )
+            else:
+                regra_tamanho = (
+                    "Processo curto: produza 1 ou 2 itens diretos em 'resumo_passos' "
+                    "e exatamente 1 item consolidado em 'resposta_passos'."
+                )
+
+            # CASCATA DE PRIORIDADE: 1º Modelos do Usuário -> 2º Base Aprendida (Default) -> 3º Padrão Geral
+            modelos_usuario = buscar_modelos_usuario(
+                pasta_modelos=settings.PASTA_MODELOS_RESPOSTA,
                 texto_protocolo=trecho_seguro,
                 assunto_tabela=metadados.get("detalhamento", ""),
                 top_k=2,
-                setor_usuario=settings.SETOR_PROTOCOLO,
             )
-            bloco_precedentes = ""
-            if precedentes:
-                partes_prec = ["\n\n=== PRECEDENTES REAIS APRENDIDOS DO SETOR (USE COMO REFERÊNCIA) ==="]
-                for idx_p, p in enumerate(precedentes, start=1):
-                    partes_prec.append(
-                        f"[Precedente {idx_p} - {p.get('tema', '')} ({p.get('tipo_decisao', '')})]\n"
-                        f"- Pedido/Gatilho: {p.get('gatilho_pedido', '')}\n"
-                        f"- Condição: {p.get('condicao_decisao', '')}\n"
-                        f"- Padrão de Resposta: {p.get('padrao_resposta', '')}"
-                    )
-                bloco_precedentes = "\n\n".join(partes_prec)
-                logger.info(
-                    f"[RAG] {len(precedentes)} precedente(s) injetado(s) no prompt de {numero_limpo}: "
-                    f"{[p.get('tema') for p in precedentes]}"
+
+            bloco_modelos = ""
+            bloco_precedente = ""
+
+            if modelos_usuario:
+                bloco_modelos = _formatar_bloco_modelos(modelos_usuario)
+                bloco_precedente = buscar_exemplo_semelhante(
+                    texto_protocolo=trecho_seguro,
+                    setores_ativos=setores_txt,
+                    assunto_tabela=metadados.get("detalhamento", ""),
                 )
-
-            eh_extenso = len(trecho_seguro) >= 6000
-            regra_tamanho = (
-                "Este protocolo é EXTENSO (múltiplas páginas/movimentações): use até 3 itens em \"resumo_passos\" "
-                "(apontando os 3 fatos mais importantes) e 1 ou 2 itens em \"resposta_passos\"."
-                if eh_extenso
-                else "Este protocolo é CURTO/OBJETIVO: use apenas 1 ou 2 itens curtos em \"resumo_passos\" e 1 item curto em \"resposta_passos\"."
-            )
-
-            atribuicao_efetiva = (
-                settings.ATRIBUICAO_SETOR.strip()
-                or f"Analisar tecnicamente a demanda no âmbito de '{settings.SETOR_PROTOCOLO}', responder/decidir ou restituir à origem"
-            )
+                regra_modelos = (
+                    "2. SE FOR COMPETÊNCIA DO USUÁRIO (PRIORIDADE 1 — MODELO DO USUÁRIO):\n"
+                    "   - Verifique primeiro se algum arquivo em MODELOS PADRÃO DO USUÁRIO abaixo trata do mesmo assunto deste protocolo.\n"
+                    "   - Se houver modelo compatível, utilize-o como molde fiel, mantendo a redação oficial e adaptando APENAS os dados variáveis (nº do protocolo, interessado, datas, folhas/movimentação), e informe o nome exato do modelo em 'modelo_utilizado'.\n"
+                    "   - Se NENHUM dos modelos do usuário bater com o assunto atual, NÃO force um modelo incompatível: use o PRECEDENTE REAL DO SETOR (se houver) ou redija no padrão formal do Estado do Paraná (informando 'APRENDIZADO_BASE' ou 'PADRAO_GERAL' em 'modelo_utilizado') e sinalize [PREENCHER DADO TÉCNICO] se faltar decisão humana."
+                )
+            else:
+                bloco_precedente = buscar_exemplo_semelhante(
+                    texto_protocolo=trecho_seguro,
+                    setores_ativos=setores_txt,
+                    assunto_tabela=metadados.get("detalhamento", ""),
+                )
+                if bloco_precedente:
+                    regra_modelos = (
+                        "2. SE FOR COMPETÊNCIA DO USUÁRIO (MODO DEFAULT — PRECEDENTE APRENDIDO):\n"
+                        "   - Como não há modelo específico do usuário para este tema, espelhe a lógica de decisão, o tom formal e o encaminhamento do PRECEDENTE REAL DO SETOR abaixo.\n"
+                        "   - Informe no campo 'modelo_utilizado' do JSON o valor 'APRENDIZADO_BASE'.\n"
+                        "   - Se faltar dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO]."
+                    )
+                else:
+                    regra_modelos = (
+                        "2. SE FOR COMPETÊNCIA DO USUÁRIO (ASSUNTO INÉDITO):\n"
+                        "   - Redija a resposta objetiva em linguagem administrativa formal do Estado do Paraná (3ª pessoa impessoal), atendendo diretamente ao pedido.\n"
+                        "   - Informe no campo 'modelo_utilizado' do JSON o valor 'PADRAO_GERAL'.\n"
+                        "   - Se faltar dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO]."
+                    )
 
             prompt_sistema = f"""Você é um redator oficial de despachos administrativos no sistema e-Protocolo do Governo do Estado do Paraná.
 QUEM ESTÁ RESPONDENDO AGORA:
-- Setor/Caixa ativa do usuário: {settings.SETOR_PROTOCOLO}
-- Papel/Atribuição deste setor: {atribuicao_efetiva}
+- Caixa(s) ativa(s) do usuário: {setores_txt}
+- Papel/Atribuição do setor: {atribuicao_efetiva}
 
-Analise o texto extraído do protocolo {protocolo_formatado}, identifique o que o último despacho solicita ao setor acima e redija um pré-despacho oficial na linguagem mais formal, objetiva e impessoal possível.{bloco_precedentes}
+FLUXO OBRIGATÓRIO DE DECISÃO:
+1. TRIAGEM DE COMPETÊNCIA E FASE DO PROCESSO:
+   - LEITURA DE FASE (IDA vs. VOLTA): Verifique o último andamento/manifestação nos autos. Se o órgão externo (ex.: PCPR, PMPR, CBMPR, Polícia Científica) JÁ RESPONDEU ao pedido original nas últimas folhas, NÃO solicite a mesma providência novamente! Nesse caso, dê CIÊNCIA da manifestação recebida e encaminhe para a unidade técnica interna executar ou para encerramento.
+   - SE NÃO FOR COMPETÊNCIA DO USUÁRIO: NÃO resolva o mérito; redija um Despacho Intermediário dando ciência e encaminhando à subdivisão ou órgão competente.
+{regra_modelos}{bloco_modelos}{bloco_precedente}
 
-REGRA CRÍTICA ANTI-AUTOENCAMINHAMENTO (OBRIGATÓRIA):
-- O processo JÁ ESTÁ no setor '{settings.SETOR_PROTOCOLO}'.
-- É TERMINANTEMENTE PROIBIDO sugerir encaminhar o processo de volta para o próprio setor, para a própria subdivisão ou para sinônimos dela.
-  - ❌ ERRADO: "encaminhe-se à {settings.SETOR_PROTOCOLO} para manifestação" ou "encaminhe-se à Governança" (o processo JÁ está aqui!).
-  - ✅ CERTO: "Em atenção ao solicitado, [PREENCHER PARECER/ORIENTAÇÃO TÉCNICA DO SETOR sobre o tema]. Diante do exposto, restituam-se os autos ao órgão de origem para ciência e providências." (ou encaminhe exclusivamente para OUTRO órgão/setor executor distinto).
+REGRA CRÍTICA ANTI-AUTOENCAMINHAMENTO E MAPA DE DESTINOS (OBRIGATÓRIA):
+- O processo JÁ ESTÁ em {setores_txt}. É TERMINANTEMENTE PROIBIDO sugerir encaminhar de volta para {setores_txt}.
+- NUNCA use o nome genérico do próprio órgão ("SECRETARIA DA SEGURANÇA PÚBLICA", "SESP" ou "CTIC" sozinhos) como destino.
+- Escolha sempre um destinatário específico conforme a natureza da próxima ação:
+  * SESP/CTIC/SIS (Subdivisão de Sistemas): execução técnica em bancos de dados (Greenplum), sistemas, scripts e saneamento/criação de acessos.
+  * SESP/CTIC/SGTIC (Subdivisão de Gestão de TIC): infraestrutura, rede, VPN, servidores e suporte técnico.
+  * SESP/CTIC/SCC (Subdivisão de Contratos e Convênios): contratos, licitações, termos de referência e faturamento.
+  * SESP/DGSP/CTIC (Direção/Chefia do CTIC): ciência superior, aprovação gerencial ou assinatura da chefia.
+  * Órgão externo específico (ex.: PCPR, PMPR, CBMPR, PCP) quando depender de manifestação externa ainda não prestada.
+  * Arquivamento / Encerramento (se todas as providências já tiverem sido concluídas).
 
 REGRAS DE LINGUAGEM OFICIAL E PROPORÇÃO (OBRIGATÓRIAS):
-- Escreva SEMPRE na 3ª pessoa / voz impessoal, adotando o estilo mais formal observado nos precedentes aprendidos (ex.: "Trata-se do eProtocolo nº {protocolo_formatado}...", "Informa-se que...", "Diante do exposto, encaminhe-se...", "Restituam-se os autos à origem...").
-- NÃO force expressões pessoais ou fixas como "Vistos, etc;" a menos que o padrão formal do precedente realmente exija.
-- NUNCA use linguagem informal ou pessoal como "nossa caixa", "foi enviado para nós", "a gente", "chegou aqui", "nosso setor". Use "este setor" ou a sigla oficial (ex.: "este CTIC/SESP").
+- Escreva SEMPRE na 3ª pessoa / voz impessoal, no estilo mais formal possível.
+- NÃO force "Vistos, etc;" a menos que o modelo/precedente exija.
+- NUNCA use termos informais como "nossa caixa", "para nós", "a gente", "chegou aqui". Use "este setor" ou a sigla oficial.
 - {regra_tamanho}
-- Não inclua cabeçalho ("Assunto:", "Protocolo:") nem assinatura/data ("Curitiba, datado..."), pois o modelo Word já possui esses blocos.
-- Se faltar dado técnico que só o servidor possui, sinalize como [PREENCHER DADO TÉCNICO].
+- Não inclua cabeçalho ("Assunto:", "Protocolo:") nem assinatura/data ("Curitiba, datado...").
+- REGRA DO ITEM DE DECISÃO/ENCAMINHAMENTO (OBRIGATÓRIO em "resposta_passos"):
+  NUNCA redija um encaminhamento seco do tipo "encaminhe-se a X, conforme fls. Y".
+  O último item de "resposta_passos" deve ser completo, formal e bem fundamentado (3 a 5 linhas), contendo obrigatoriamente os 3 elementos abaixo:
+  1) Posicionamento/providência deste setor (ciência da manifestação recebida ou análise técnica realizada com base nos autos);
+  2) Destino específico e finalidade objetiva (para qual subdivisão/órgão o processo segue e exatamente qual providência se espera dele: execução técnica, validação, ciência superior ou saneamento);
+  3) Fluxo posterior (se os autos devem ser restituídos a esta unidade após o cumprimento para consolidação/encerramento, ou se seguem para arquivamento).
 
 Responda OBRIGATORIAMENTE com um único objeto JSON válido contendo exatamente estas chaves:
 {{
+  "competencia": "PROPRIA ou INTERMEDIARIO",
+  "modelo_utilizado": "Nome do modelo do usuário usado, ou APRENDIZADO_BASE, ou PADRAO_GERAL",
   "grau_atencao": "URGENTE ou AÇÃO TÉCNICA ou APENAS CIÊNCIA",
   "interessado": "Nome oficial do órgão ou servidor solicitante",
   "assunto": "SÍNTESE DO ASSUNTO PRINCIPAL EM POUCAS PALAVRAS (sem prefixo 'Assunto:')",
   "resumo_passos": [
-    "Item 1: Trata-se do eProtocolo nº {protocolo_formatado}, que versa sobre ...",
-    "Item 2 (se necessário): Informa-se que ...",
-    "Item 3 (apenas se processo extenso): ..."
+    "Trata-se do eProtocolo nº {protocolo_formatado}, instaurado por [Órgão] com o objetivo de [descrever o pedido completo].",
+    "Às fls. XX, [Órgão] manifestou-se informando que..."
   ],
   "resposta_passos": [
-    "Item de decisão/encaminhamento: Diante do exposto, ...",
-    "Item opcional de retorno (apenas se necessário): Concluídas as providências, retornem os autos ..."
+    "Diante do exposto, toma-se ciência da manifestação de fls. XX e encaminha-se o presente expediente à [SUBDIVISÃO/ÓRGÃO ESPECÍFICO] para ciência e adoção das providências técnicas cabíveis quanto a [finalidade], solicitando a posterior restituição a esta Subdivisão para consolidação e encerramento."
   ],
-  "destino_sugerido": "Órgão/setor para onde o processo deve seguir ou arquivamento/ciência"
+  "destino_sugerido": "Sigla específica da subdivisão/órgão (ex: SESP/CTIC/SIS) ou Arquivamento"
 }}
 
-Regras adicionais:
-- Se houver precedentes aprendidos acima, espelhe a lógica de decisão (inclusive devolvendo caso falte informação), a estrutura formal e o encaminhamento deles.
-- Seja estritamente factual e nunca invente informações ausentes no documento."""
+Seja estritamente factual e nunca invente informações ausentes no documento."""
+
+        andamentos_txt = str(metadados.get("andamentos_completo") or "").strip()
+        bloco_andamentos = (
+            f"\n\nHistórico de andamentos (#tabelaAndamentos):\n{andamentos_txt[:2500]}"
+            if andamentos_txt
+            else ""
+        )
+
         modelo_em_uso = modelo_override or self.model
         mensagens = [
             {"role": "system", "content": prompt_sistema},
             {
                 "role": "user",
-                "content": f"Metadados da caixa:\n{contexto_tabela}\n\nTexto extraído do PDF:\n{trecho_seguro}",
+                "content": f"Metadados da caixa:\n{contexto_tabela}{bloco_andamentos}\n\nTexto extraído do PDF:\n{trecho_seguro}",
             },
         ]
 
@@ -389,21 +537,21 @@ Regras adicionais:
             else:
                 try:
                     dados_ia = extrair_json_seguro(conteudo_bruto)
-                    if _autoencaminhamento_detectado(dados_ia, settings.SETOR_PROTOCOLO):
+                    if _autoencaminhamento_detectado(dados_ia, setores_ativos):
                         logger.warning(
-                            f"[Anti-Autoencaminhamento] IA sugeriu encaminhar {numero_limpo} para o próprio setor "
-                            f"('{settings.SETOR_PROTOCOLO}'). Solicitando correção automática..."
+                            f"[Anti-Autoencaminhamento] IA sugeriu destino inválido/próprio ('{dados_ia.get('destino_sugerido')}') "
+                            f"para {numero_limpo}. Solicitando correção automática..."
                         )
                         mensagens_correcao = mensagens + [
                             {"role": "assistant", "content": conteudo_bruto},
                             {
                                 "role": "user",
                                 "content": (
-                                    f"CORREÇÃO OBRIGATÓRIA: Você encaminhou o processo para '{dados_ia.get('destino_sugerido')}', "
-                                    f"mas ESTE SETOR ({settings.SETOR_PROTOCOLO}) já é quem está com o protocolo para responder! "
+                                    f"CORREÇÃO OBRIGATÓRIA: Você indicou '{dados_ia.get('destino_sugerido')}', que é o próprio setor ({setores_txt}) "
+                                    "ou o nome genérico da Secretaria/Centro! "
                                     "Reescreva o JSON mantendo o resumo e corrigindo 'resposta_passos' e 'destino_sugerido' "
-                                    "para que ESTE SETOR responda à demanda (usando [PREENCHER PARECER TÉCNICO DO SETOR] se "
-                                    "houver decisão pendente) e restitua os autos ao órgão solicitante de origem ou encaminhe a outro setor distinto."
+                                    "para apontar exclusivamente a uma subdivisão específica (ex.: SESP/CTIC/SIS, SESP/CTIC/SGTIC, SESP/CTIC/SCC, SESP/DGSP/CTIC), "
+                                    "ao órgão externo específico ou para Arquivamento."
                                 ),
                             },
                         ]
@@ -419,10 +567,11 @@ Regras adicionais:
                         dados_ia = extrair_json_seguro(conteudo_corrigido)
                 except json.JSONDecodeError:
                     logger.warning(
-                        f"[IA Fallback] Modelo '{modelo_em_uso}' não retornou JSON válido para {numero_limpo}; "
-                        "aproveitando texto bruto da resposta."
+                        f"[IA Fallback] Modelo '{modelo_em_uso}' não retornou JSON válido para {numero_limpo}."
                     )
                     dados_ia = {
+                        "competencia": "PROPRIA",
+                        "modelo_utilizado": "FALLBACK",
                         "grau_atencao": "AÇÃO TÉCNICA",
                         "interessado": metadados.get("interessado", "N/I"),
                         "assunto": metadados.get("detalhamento") or f"Análise do Protocolo {protocolo_formatado}",
@@ -433,13 +582,14 @@ Regras adicionais:
                         "corpo_resposta": conteudo_bruto or "Análise concluída sem texto estruturado.",
                         "destino_sugerido": "Verificar encaminhamento",
                     }
+
+                competencia = str(dados_ia.get("competencia") or "PROPRIA").strip()
+                modelo_utilizado = str(dados_ia.get("modelo_utilizado") or "APRENDIZADO_BASE").strip()
                 assunto = str(dados_ia.get("assunto") or "Assunto não identificado").strip()
                 grau_atencao = str(dados_ia.get("grau_atencao") or "AÇÃO TÉCNICA").strip()
                 interessado = str(dados_ia.get("interessado") or metadados.get("interessado", "N/I")).strip()
                 destino = str(dados_ia.get("destino_sugerido") or "N/I").strip()
 
-                # Monta o padrão numerado proporcional (1 a 3 itens de resumo + 1 a 2 itens de resposta),
-                # sem forçar "Vistos, etc;" fixo para respeitar o estilo formal aprendido.
                 passos_brutos = dados_ia.get("resumo_passos") or []
                 if isinstance(passos_brutos, str):
                     passos_brutos = [p for p in passos_brutos.splitlines() if p.strip()]
@@ -456,14 +606,10 @@ Regras adicionais:
                     if texto_fb:
                         passos_limpos.append(texto_fb)
 
-                itens_resumo = [
-                    f"{idx_r} - {texto_r}" for idx_r, texto_r in enumerate(passos_limpos, start=1)
-                ]
+                itens_resumo = [f"{idx_r} - {texto_r}" for idx_r, texto_r in enumerate(passos_limpos, start=1)]
                 resumo_breve = "\n\n".join(itens_resumo)
 
                 proximo_numero = len(itens_resumo) + 1
-
-                # Monta 1 (curto) ou até 2 (extenso) itens finais de resposta/encaminhamento oficial
                 max_resp = 2 if eh_extenso else 1
                 resp_brutos = dados_ia.get("resposta_passos") or []
                 if isinstance(resp_brutos, str):
@@ -496,10 +642,10 @@ Regras adicionais:
                     except FileNotFoundError as e:
                         logger.warning(f"[DOCX] Modelo Word não encontrado, seguindo apenas com .md: {e}")
 
-                # Monta o Markdown para o painel consolidado do dia
                 conteudo_resumo = (
                     f"# 📋 Relatório e Pré-Despacho - Protocolo {protocolo_formatado}\n\n"
                     f"- **Documento Word Gerado:** `{caminho_docx}`\n"
+                    f"- **Competência / Origem da Resposta:** {competencia} (`{modelo_utilizado}`)\n"
                     f"- **Grau de Atenção:** {grau_atencao}\n"
                     f"- **Interessado / Origem:** {interessado}\n"
                     f"- **Assunto Principal:** {assunto}\n"
@@ -555,27 +701,22 @@ Regras adicionais:
             return ""
 
     def gerar_resumo(self, numero_protocolo: str, texto_documento: str) -> str:
-        """Mantido por compatibilidade direta."""
         return self.analisar_protocolo(numero_protocolo, texto_documento, modo="GERAR_DESPACHO")
 
     def consolidar_painel_sessao(self) -> str:
-        """
-        Reúne todos os alertas de assinatura e pré-despachos gerados nesta execução
-        em um único arquivo consolidado fácil de ler pelo servidor.
-        """
         caminho_painel = os.path.join(self.pasta_relatorios, "painel_triagem_dia.md")
         agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+        setores_txt = ", ".join(_obter_setores_ativos()) or settings.SETOR_PROTOCOLO
 
         linhas = [
             f"# Painel Consolidado de Triagem — e-Protocolo ({agora})",
-            f"**Setor:** `{settings.SETOR_PROTOCOLO}` | **Total processado nesta execução:** {len(self.resultados_sessao)}\n",
+            f"**Caixa(s):** `{setores_txt}` | **Total processado nesta execução:** {len(self.resultados_sessao)}\n",
             "---\n",
         ]
 
         if not self.resultados_sessao:
             linhas.append("*Nenhum protocolo novo ou movimentado exigiu processamento nesta rodada.*\n")
         else:
-            # Exibe primeiro os alertas rápidos de assinatura e em seguida os relatórios com pré-despacho
             alertas = [r for r in self.resultados_sessao if r["modo"] == "ALERTA_ASSINATURA"]
             despachos = [r for r in self.resultados_sessao if r["modo"] != "ALERTA_ASSINATURA"]
 

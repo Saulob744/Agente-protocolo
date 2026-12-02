@@ -1,5 +1,6 @@
 import re
-from typing import Callable, Dict, List
+from typing import Callable, List
+from config.settings import settings
 from src.ai.analyzer import ProtocoloAIAnalyzer
 from src.scraper.monitor import ProtocoloMonitor
 from src.utils.logger import get_logger
@@ -12,14 +13,10 @@ def criar_ferramentas_eprotocolo(
     analyzer: ProtocoloAIAnalyzer,
     gerar_docx: bool = True,
 ) -> List[Callable]:
-    """
-    Cria os 5 botões (Tools) conectados à mesma janela aberta do navegador
-    e ao analisador de IA, mantendo controle de estado e logs de DEBUG em cada ação.
-    """
     estado = {
         "aba_pendencias_lida": False,
         "aba_local_lida": False,
-        "fila_mapeada": {},       # numero_limpo -> dicionário de metadados da tabela
+        "fila_mapeada": {},
         "concluidos_sessao": set(),
     }
 
@@ -45,9 +42,6 @@ def criar_ferramentas_eprotocolo(
             f"Abas ainda não lidas: {faltam_abas or 'Nenhuma (todas lidas)'} | {dica}"
         )
 
-    # -----------------------------------------------------------------
-    # TOOL 1: OBSERVAR ONDE ESTAMOS
-    # -----------------------------------------------------------------
     def observar_pagina_atual() -> str:
         """
         Inspeciona a página aberta no navegador e informa se estamos deslogados
@@ -64,9 +58,6 @@ def criar_ferramentas_eprotocolo(
             logger.exception(f"[ERRO DEBUG Tool] observar_pagina_atual falhou: {e}")
             return f"Erro ao observar página atual: {e}"
 
-    # -----------------------------------------------------------------
-    # TOOL 2: LOGIN SEGURO VIA COFRE (.ENV)
-    # -----------------------------------------------------------------
     def fazer_login_seguro() -> str:
         """
         Autentica no e-Protocolo usando as credenciais protegidas no arquivo .env.
@@ -82,9 +73,6 @@ def criar_ferramentas_eprotocolo(
             logger.exception(f"[ERRO DEBUG Tool] fazer_login_seguro falhou: {e}")
             return f"Erro crítico ao realizar login: {e}"
 
-    # -----------------------------------------------------------------
-    # TOOL 3: LER GUIA 'MINHAS PENDÊNCIAS' (#div_pendencias)
-    # -----------------------------------------------------------------
     def ler_aba_minhas_pendencias() -> str:
         """
         Abre a aba 'Minhas Pendências' (#div_pendencias), verifica o ícone de assinatura
@@ -127,17 +115,26 @@ def criar_ferramentas_eprotocolo(
             logger.exception(f"[ERRO DEBUG Tool] ler_aba_minhas_pendencias falhou: {e}")
             return f"Erro ao ler aba Minhas Pendências: {e}"
 
-    # -----------------------------------------------------------------
-    # TOOL 4: LER GUIA 'PROTOCOLOS NO LOCAL' SEM DONO (#div_protocolos)
-    # -----------------------------------------------------------------
     def ler_aba_protocolos_no_local() -> str:
         """
-        Abre a aba 'Protocolos no Local' (#div_protocolos), filtra pelo setor configurado
+        Abre a aba 'Protocolos no Local' (#div_protocolos), filtra pelas caixas configuradas
         e lista APENAS os protocolos sem responsável (identificados por icon_capturar.svg).
         """
         logger.debug("[Tool -> Entrada] ler_aba_protocolos_no_local()")
         try:
-            registros = monitor.listar_protocolos_no_local()
+            setores = settings.SETORES_USUARIO or ([settings.SETOR_PROTOCOLO] if settings.SETOR_PROTOCOLO else [None])
+            registros = []
+            vistos_na_varredura = set()
+
+            for setor in setores:
+                parciais = monitor.listar_protocolos_no_local(setor_alvo=setor)
+                for reg in parciais:
+                    num = reg["protocolo_limpo"]
+                    if num not in vistos_na_varredura:
+                        vistos_na_varredura.add(num)
+                        reg["caixa_origem"] = setor or settings.SETOR_PROTOCOLO
+                        registros.append(reg)
+
             estado["aba_local_lida"] = True
 
             novos = []
@@ -147,7 +144,7 @@ def criar_ferramentas_eprotocolo(
                 if analyzer.ja_foi_analisado(num, reg.get("data_envio", ""), exigir_docx=gerar_docx):
                     ja_vistos += 1
                     continue
-                reg["origem_aba"] = "Protocolos no Local (Sem Responsável)"
+                reg["origem_aba"] = f"Protocolos no Local ({reg.get('caixa_origem', '')})"
                 estado["fila_mapeada"][num] = reg
                 novos.append(
                     f"- {num} ({reg['protocolo']}) | Fluxo: GERAR_DESPACHO | "
@@ -172,9 +169,6 @@ def criar_ferramentas_eprotocolo(
             logger.exception(f"[ERRO DEBUG Tool] ler_aba_protocolos_no_local falhou: {e}")
             return f"Erro ao ler aba Protocolos no Local: {e}"
 
-    # -----------------------------------------------------------------
-    # TOOL 5: PROCESSAR UM PROTOCOLO (DOWNLOAD PDF + SALA SEPARADA IA)
-    # -----------------------------------------------------------------
     def processar_protocolo(numero_protocolo: str) -> str:
         """
         Baixa o PDF do protocolo informado em aba auxiliar e gera na Sala Separada:
@@ -204,8 +198,6 @@ def criar_ferramentas_eprotocolo(
         modo = metadados.get("tipo_fluxo", "GERAR_DESPACHO")
 
         try:
-            # Se o usuário pediu Despacho (.docx) e o protocolo já tem resumo válido sem nova movimentação,
-            # gera o .docx direto em segundos sem precisar baixar PDF nem rechamar o Ollama!
             if gerar_docx and modo != "ALERTA_ASSINATURA":
                 docx_aproveitado = analyzer.gerar_docx_de_resumo_existente(numero_limpo, metadados=metadados)
                 if docx_aproveitado:
@@ -225,6 +217,8 @@ def criar_ferramentas_eprotocolo(
                     f"Avance para o próximo.\n{_resumo_pendencias_restantes()}"
                 )
 
+            metadados["andamentos_completo"] = monitor.ultimo_andamentos_extraido
+
             caminho_salvo = analyzer.analisar_protocolo(
                 numero_protocolo=numero_limpo,
                 texto_documento=texto_pdf,
@@ -235,9 +229,7 @@ def criar_ferramentas_eprotocolo(
             estado["concluidos_sessao"].add(numero_limpo)
 
             if not caminho_salvo:
-                return (
-                    f"Erro na geração de IA para {numero_limpo}. {_resumo_pendencias_restantes()}"
-                )
+                return f"Erro na geração de IA para {numero_limpo}. {_resumo_pendencias_restantes()}"
 
             retorno = (
                 f"Sucesso: Protocolo {metadados.get('protocolo', numero_limpo)} processado no modo "

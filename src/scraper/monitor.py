@@ -8,16 +8,11 @@ from src.utils.logger import get_logger, salvar_evidencia_debug
 
 logger = get_logger(__name__)
 
-
-# Script JavaScript enxuto que roda dentro do Chrome para ler qualquer tabela
-# de protocolos (#div_pendencias ou #div_protocolos) mapeando colunas pelo cabeçalho.
 JS_EXTRAIR_TABELA_PROTOCOLOS = """
 ({ seletorContainer, seletorTabela, exigirSemResponsavel, verificarAssinatura }) => {
     const container = document.querySelector(seletorContainer);
     if (!container) return [];
 
-    // Importante: no e-Protocolo existe uma <table id="barra_paginacao"> antes da tabela real!
-    // Por isso buscamos pelo ID específico da tabela de dados ou ignoramos 'barra_paginacao'.
     let tabela = seletorTabela ? container.querySelector(seletorTabela) : null;
     if (!tabela) {
         tabela = Array.from(container.querySelectorAll("table")).find(
@@ -26,12 +21,10 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
     }
     if (!tabela) return [];
 
-    // 1. Lê os nomes das colunas no cabeçalho (<th>)
     const cabecalhos = Array.from(tabela.querySelectorAll("thead th, tr:first-child th")).map(
         th => th.innerText.replace(/\\s+/g, " ").trim().toLowerCase()
     );
 
-    // 2. Varre cada linha (<tr>) procurando números reais de protocolo (XX.XXX.XXX-X)
     const regexProtocolo = /\\b\\d{2}\\.\\d{3}\\.\\d{3}-\\d\\b/;
     const linhas = Array.from(tabela.querySelectorAll("tbody tr, tr"));
     const resultado = [];
@@ -39,7 +32,6 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
     for (const tr of linhas) {
         if (tr.querySelector("th")) continue;
 
-        // Regra da Guia 'Protocolos no Local': só interessam os processos SEM responsável (icon_capturar.svg)
         const iconeCapturar = tr.querySelector("img[src*='icon_capturar.svg']");
         if (exigirSemResponsavel && !iconeCapturar) continue;
 
@@ -57,7 +49,6 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
             td => td.innerText.replace(/\\s+/g, " ").trim()
         );
 
-        // Monta um dicionário pareando nome_da_coluna -> valor_da_celula
         const mapaColunas = {};
         cabecalhos.forEach((nomeCol, idx) => {
             if (nomeCol && idx < celulas.length) {
@@ -65,9 +56,6 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
             }
         });
 
-        // Regra da Guia 'Minhas Pendências':
-        // - Estado normal (icon_confirmar.svg presente e sem checkbox de assinar) -> GERAR_DESPACHO (resumo + pré-despacho)
-        // - Diferente disso (checkbox de assinar ou ícone de pendência/?) -> ALERTA_ASSINATURA
         let tipoFluxo = "GERAR_DESPACHO";
         let statusAssinatura = "Normal (sem pendências de assinatura)";
 
@@ -117,17 +105,11 @@ class ProtocoloMonitor:
     def __init__(self, page):
         self.page = page
         self.pasta_pdfs = settings.PASTA_TEMP_PDFS
+        self.ultimo_andamentos_extraido = ""
         os.makedirs(self.pasta_pdfs, exist_ok=True)
         logger.debug(f"[Init] ProtocoloMonitor inicializado (pasta_pdfs={self.pasta_pdfs}).")
 
-    # =====================================================================
-    # 1. OBSERVAÇÃO E LOGIN SEGURO (COFRE .ENV -> NAVEGADOR)
-    # =====================================================================
     def observar_estado_pagina(self) -> str:
-        """
-        Inspeciona o HTML atual e devolve um Mapa Limpo dizendo em qual tela
-        estamos (Login ou Painel Principal) e quais abas principais estão visíveis.
-        """
         inicio = time.perf_counter()
         logger.debug(f"[Debug Entrada] observar_estado_pagina | URL inicial: {self.page.url}")
         try:
@@ -176,10 +158,6 @@ class ProtocoloMonitor:
             raise
 
     def garantir_login(self) -> str:
-        """
-        Navega para a URL base e realiza a autenticação na Central de Segurança
-        usando CPF e Senha do cofre (.env), sem nunca expor credenciais à IA.
-        """
         inicio = time.perf_counter()
         logger.debug(f"[Debug Entrada] garantir_login | URL atual: {self.page.url}")
         try:
@@ -199,10 +177,8 @@ class ProtocoloMonitor:
             logger.info("[Login] Iniciando autenticação segura via Central de Segurança...")
             botao_central = self.page.locator("#btnCentral")
             if botao_central.is_visible():
-                logger.debug("[Login] Clicando em #btnCentral...")
                 botao_central.click()
             else:
-                logger.debug("[Login] #btnCentral não visível diretamente; buscando seletor alternativo...")
                 alternativo = self.page.locator("a, button, div[onclick]").filter(has_text="Central de Segurança").first
                 alternativo.click()
 
@@ -211,13 +187,9 @@ class ProtocoloMonitor:
             campo_cpf.wait_for(state="visible", timeout=10000)
 
             if not campo_cpf.input_value():
-                logger.debug("[Login] Preenchendo credenciais a partir do cofre seguro (.env)...")
                 campo_cpf.fill(settings.USUARIO_PROTOCOLO)
                 campo_senha.press_sequentially(settings.SENHA_PROTOCOLO, delay=50)
-            else:
-                logger.debug("[Login] Campos já estavam auto-preenchidos no perfil.")
 
-            logger.debug("[Login] Clicando em #btn-central-acessar e aguardando redirecionamento p/ spiweb...")
             self.page.locator("#btn-central-acessar").click()
             self.page.wait_for_url("https://www.eprotocolo.pr.gov.br/spiweb**", timeout=25000)
             self.page.wait_for_timeout(1500)
@@ -232,14 +204,7 @@ class ProtocoloMonitor:
             salvar_evidencia_debug(self.page, "erro_login_falhou", salvar_html=True)
             raise
 
-    # =====================================================================
-    # 2. LEITURA DAS DUAS ABAS PRINCIPAIS (#div_pendencias e #div_protocolos)
-    # =====================================================================
     def listar_minhas_pendencias(self) -> List[Dict[str, str]]:
-        """
-        Abre a aba 'Minhas Pendências' (#div_pendencias) e extrai todos os
-        protocolos atribuídos diretamente ao usuário logado.
-        """
         inicio = time.perf_counter()
         logger.debug(f"[Debug Entrada] listar_minhas_pendencias | URL: {self.page.url}")
         if "centralautenticacao" in self.page.url:
@@ -276,10 +241,6 @@ class ProtocoloMonitor:
             raise
 
     def preparar_caixa_de_trabalho(self, setor_alvo: Optional[str] = None):
-        """
-        Abre a aba 'Protocolos no Local' (#div_protocolos), seleciona a subdivisão
-        informada (ou SETOR_PROTOCOLO por padrão) em #codLocal e clica em Pesquisar (#botaoPesquisar).
-        """
         inicio = time.perf_counter()
         alvo = (setor_alvo or settings.SETOR_PROTOCOLO).strip()
         logger.debug(f"[Debug Entrada] preparar_caixa_de_trabalho | Setor alvo: {alvo}")
@@ -338,9 +299,6 @@ class ProtocoloMonitor:
             raise
 
     def listar_caixas_disponiveis(self) -> List[Dict[str, str]]:
-        """
-        Lê todas as caixas de setor disponíveis no seletor #codLocal da aba 'Protocolos no Local'.
-        """
         logger.debug("[Debug Entrada] listar_caixas_disponiveis")
         aba_local = self.page.locator("a[href='#div_protocolos'], a[data-bs-target='#div_protocolos']").first
         aba_local.scroll_into_view_if_needed()
@@ -356,10 +314,6 @@ class ProtocoloMonitor:
         return opcoes
 
     def listar_todos_protocolos_caixa(self, setor_alvo: str) -> List[Dict[str, str]]:
-        """
-        Usado no Modo Aprendizado: seleciona a caixa informada e extrai TODOS os protocolos
-        da tabela (com ou sem responsável), além da Palavra-Chave para deduplicação de assuntos.
-        """
         inicio = time.perf_counter()
         logger.debug(f"[Debug Entrada] listar_todos_protocolos_caixa(setor={setor_alvo})")
         try:
@@ -376,7 +330,6 @@ class ProtocoloMonitor:
                     "verificarAssinatura": False,
                 },
             )
-            # Anexa também a palavra-chave extraída se disponível no DOM
             for r in registros:
                 r["caixa_setor"] = setor_alvo
             logger.info(
@@ -388,15 +341,11 @@ class ProtocoloMonitor:
             salvar_evidencia_debug(self.page, f"erro_aprendizado_{setor_alvo}", salvar_html=True)
             raise
 
-    def listar_protocolos_no_local(self) -> List[Dict[str, str]]:
-        """
-        Filtra a caixa 'Protocolos no Local' pelo setor do usuário e extrai APENAS
-        os protocolos sem responsável atribuído (que possuem o ícone icon_capturar.svg).
-        """
+    def listar_protocolos_no_local(self, setor_alvo: Optional[str] = None) -> List[Dict[str, str]]:
         inicio = time.perf_counter()
         logger.debug("[Debug Entrada] listar_protocolos_no_local")
         try:
-            self.preparar_caixa_de_trabalho()
+            self.preparar_caixa_de_trabalho(setor_alvo=setor_alvo)
             if settings.DEBUG_MODE:
                 salvar_evidencia_debug(self.page, "aba_protocolos_no_local", salvar_html=True)
 
@@ -418,9 +367,51 @@ class ProtocoloMonitor:
             salvar_evidencia_debug(self.page, "erro_aba_no_local", salvar_html=True)
             raise
 
-    # =====================================================================
-    # 3. DOWNLOAD EM ABA AUXILIAR + CORTE INTELIGENTE DO PDF (COMEÇO + FIM)
-    # =====================================================================
+    def _extrair_andamentos_aba(self, aba_detalhe) -> str:
+        try:
+            tabela = aba_detalhe.locator("#tabelaAndamentos")
+            if not tabela.is_visible():
+                gatilho = aba_detalhe.locator("h2:has(label:text-is('Andamentos')), label:text-is('Andamentos')").first
+                gatilho.wait_for(state="visible", timeout=3000)
+                gatilho.scroll_into_view_if_needed()
+                gatilho.click()
+                tabela.wait_for(state="visible", timeout=5000)
+
+            linhas = aba_detalhe.evaluate(
+                """() => {
+                    const tabela = document.querySelector("#tabelaAndamentos");
+                    if (!tabela) return [];
+
+                    const pegar = (tr, sufixo) => {
+                        const el = tr.querySelector(`div[id$='${sufixo}']`);
+                        return el ? el.innerText.replace(/\\s+/g, " ").trim() : "";
+                    };
+
+                    return Array.from(tabela.querySelectorAll("tr"))
+                        .filter(tr => !tr.querySelector("th"))
+                        .map(tr => {
+                            const seq = pegar(tr, "_sequencia");
+                            const data = pegar(tr, "_dataHoraFormatada");
+                            const de = pegar(tr, "_localDe");
+                            const para = pegar(tr, "_localPara");
+                            const motivo = pegar(tr, "_motivo");
+                            const por = pegar(tr, "_atualizadoPorDescricao");
+                            if (!de && !para) return "";
+                            return `#${seq} [${data}] ${de} -> ${para} | ${motivo}${por ? " | " + por : ""}`;
+                        })
+                        .filter(Boolean);
+                }"""
+            )
+            if not linhas:
+                return ""
+
+            completo = "\n".join(linhas)[:4000]
+            logger.debug(f"[Andamentos] {len(linhas)} movimentações extraídas de #tabelaAndamentos ({len(completo)} chars).")
+            return completo
+        except Exception as e:
+            logger.debug(f"[Andamentos] Não foi possível extrair #tabelaAndamentos: {e}")
+            return ""
+
     def analisar_protocolo_especifico(
         self,
         numero_protocolo: str,
@@ -428,12 +419,9 @@ class ProtocoloMonitor:
         paginas_fim: int = 4,
         apagar_pdf_apos: bool = False,
     ) -> Optional[str]:
-        """
-        Abre o protocolo em uma aba auxiliar temporária (preservando a tabela principal intacta),
-        baixa o PDF completo via icon_download.svg e retorna o texto estratégico extraído.
-        """
         inicio = time.perf_counter()
         numero_limpo = re.sub(r"\D", "", numero_protocolo)
+        self.ultimo_andamentos_extraido = ""
         logger.debug(
             f"[Debug Entrada] analisar_protocolo_especifico(numero={numero_limpo}, apagar_apos={apagar_pdf_apos})"
         )
@@ -461,6 +449,7 @@ class ProtocoloMonitor:
                 botao_download.click()
 
             download_info.value.save_as(caminho_arquivo)
+            self.ultimo_andamentos_extraido = self._extrair_andamentos_aba(aba_detalhe)
             tamanho_kb = os.path.getsize(caminho_arquivo) / 1024
             logger.info(f"[OK] PDF baixado ({tamanho_kb:.1f} KB) em {time.perf_counter() - inicio:.2f}s -> {caminho_arquivo}")
 
@@ -486,10 +475,6 @@ class ProtocoloMonitor:
         return texto
 
     def extrair_texto_pdf(self, caminho_arquivo: str, paginas_inicio: int = 2, paginas_fim: int = 4) -> str:
-        """
-        Extrai o texto do PDF priorizando a abertura do processo (primeiras páginas)
-        e os últimos despachos/encaminhamentos (últimas páginas) quando o documento é extenso.
-        """
         inicio = time.perf_counter()
         logger.debug(f"[Debug Entrada] extrair_texto_pdf(arquivo={caminho_arquivo})")
         try:

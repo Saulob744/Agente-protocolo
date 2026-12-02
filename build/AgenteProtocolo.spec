@@ -3,6 +3,7 @@ from PyInstaller.utils.hooks import collect_all
 
 datas = [
     ("../templates/despacho_modelo padrao.docx", "templates"),
+    ("../templates/base_conhecimento_limpa.json", "templates"),
     ("../src/agent/system_prompt.md", "src/agent"),
 ]
 binaries = []
@@ -10,6 +11,7 @@ hiddenimports = [
     "pydantic_settings",
     "dotenv",
     "docxtpl",
+    "docx",
     "pdfplumber",
     "playwright",
 ]

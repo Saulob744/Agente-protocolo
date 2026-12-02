@@ -1,0 +1,1175 @@
+{
+  "atualizado_em": "2026-11-27 13:04:16",
+  "casos": [
+    {
+      "protocolo_limpo": "266295855",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Aditivo Contratual",
+      "palavras_chave": [
+        "aditivo",
+        "contrato",
+        "contratual",
+        "termo"
+      ],
+      "gatilho_pedido": "Inclusão de Serviços de Conectividade no Contrato GMS nº 1576/2026",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "249376922",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Acesso ao sistema CAPE",
+      "palavras_chave": [
+        "acesso",
+        "acessos",
+        "cape",
+        "sesp",
+        "sistema"
+      ],
+      "gatilho_pedido": "Solicitação de acessos a dados do Sistema CAPE por meio de API",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "269038330",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Cadastro de Endereços IPs",
+      "palavras_chave": [
+        "cadastrar",
+        "cadastro",
+        "enderecos",
+        "endereços",
+        "necessario"
+      ],
+      "gatilho_pedido": "Cadastrar endereços IPs para acesso ao ambiente SESP de serviços para Guarda Municipal",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "259504066",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Ferramentas de Inteligência Artificial",
+      "palavras_chave": [
+        "artificial",
+        "ferramentas",
+        "inteligencia",
+        "inteligência"
+      ],
+      "gatilho_pedido": "Solicitação de diretrizes para bloqueio de ferramentas de Inteligência Artificial (IA) não homologadas",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "264709970",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Inclusão de LPR Gerencial no Proxy Reverso",
+      "palavras_chave": [
+        "gerencial",
+        "inclusao",
+        "inclusão",
+        "proxy",
+        "reverso"
+      ],
+      "gatilho_pedido": "Solicitar inclusão do sistema LPR Gerencial no ambiente de Proxy Reverso para permitir acesso externo de órgãos conveniados",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Diante do exposto, encaminhe-se o presente expediente à CELEPAR/CORE para análise do material probatório anexo e adoção das providências técnicas necessárias visando ao saneamento das instabilidades de conexão e à efetiva liberação dos acessos."
+    },
+    {
+      "protocolo_limpo": "261397200",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Sindicância",
+      "palavras_chave": [
+        "anual",
+        "inventario",
+        "sesp",
+        "sindicância"
+      ],
+      "gatilho_pedido": "Intimação para prestar esclarecimentos como testemunha",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "243689988",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Encaminhamento Laudo Técnico CGDI",
+      "palavras_chave": [
+        "cgdi",
+        "encaminhamento",
+        "laudo",
+        "tecnico",
+        "técnico"
+      ],
+      "gatilho_pedido": "Solicitação de análise técnica conjunta para subsidiar deliberação do Conselho Estadual de Governança Digital e Segurança da Informação (CGD-SI) sobre operação e gestão de sete sistemas classificados como de natureza crítica pela Secretaria de Estado da Segurança Pública (SESP)",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": "O Conselho Estadual de Governança Digital e Segurança da Informação - CGD-SI, em sua Deliberação nº 33/2026, após análise do parecer do relator, Conselheiro Vinicius Klein, e considerando o objetivo inicial do protocolo, aprovou o parecer, recomendando à SESP que apresente relatório sobre a equipe técnica própria, os padrões de gestão dos dados, os responsáveis pela auditoria e pelo controle de acesso e a exclusão dos acessos da CELEPAR ao ambiente isolado, e que, no retorno, o protocolo seja remetido à CT-SID, para eventual análise dos padrões de segurança relacionados à segregação dos dados."
+    },
+    {
+      "protocolo_limpo": "267309981",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Solicitação de Criação e Disponibilização de Perfil de Acesso",
+      "palavras_chave": [
+        "acesso",
+        "criacao",
+        "criação",
+        "disponibilizacao",
+        "disponibilização",
+        "perfi",
+        "perfil"
+      ],
+      "gatilho_pedido": "Solicitação de criação e disponibilização de perfil de acesso e senha para a Guarda Municipal de Curitiba junto à Delegacia da Mulher da Capital.",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se de solicitação de disponibilização de senha para uso da Guarda Municipal quando da apresentação de flagrante a esta unidade especializada, nos moldes da Central de Flagrantes de Curitiba. Encaminho o presente, via hierárquica, solicitando a autorização e disponibilização de senha institucional, possibilitando, assim, o início da integração nesta unidade policial."
+    },
+    {
+      "protocolo_limpo": "265078150",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Indicação de Equipes",
+      "palavras_chave": [
+        "elaboraca",
+        "equipes",
+        "indicacao",
+        "indicação"
+      ],
+      "gatilho_pedido": "Solicitação de indicação de equipes para elaboração e acompanhamento do Plano Diretor de Tecnologia da Informação e Comunicação (PDTIC)",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "201979099",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Execução do PDTIC da Policia Científica",
+      "palavras_chave": [
+        "cientifica",
+        "científica",
+        "execucao",
+        "execução",
+        "pdtic",
+        "policia"
+      ],
+      "gatilho_pedido": "Revisão do Plano Diretor de TIC e previsão de recursos para TIC em 2024",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "254353418",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Indicação de Fiscal",
+      "palavras_chave": [
+        "contrato",
+        "fiscal",
+        "indicacao",
+        "indicação"
+      ],
+      "gatilho_pedido": "Solicitação de indicação de fiscais referente ao contrato contínuo com a Celepar",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se de solicitação de indicação de fiscal referente ao contrato contínuo firmado com a Celepar, encaminhada pelo Centro de Tecnologia da Informação e Comunicações/SESP, conforme despacho constante às fls. 02. Em atenção à demanda, indica-se a servidora SIRLEI WIECZORKOWSKI ALEXANDRE, CPF nº [CPF], RG nº [RG], e-mail institucional [EMAIL], para atuar como fiscal do referido contrato, no âmbito deste Departamento. Diante do exposto, restituam-se os autos à SESP/APP, para ciência e providências cabíveis."
+    },
+    {
+      "protocolo_limpo": "263442873",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Cartão Corporativo",
+      "palavras_chave": [
+        "cartao",
+        "cartão",
+        "corporativo"
+      ],
+      "gatilho_pedido": "Solicitação de emissão de cartão corporativo para fins de crédito de diárias em viagem",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se de solicitação de emissão de cartão corporativo. Considerando que a nova modalidade de pagamento via Pix já estará operacional antes da disponibilização do cartão físico, este setor manifesta-se pelo indeferimento da criação do cartão corporativo."
+    },
+    {
+      "protocolo_limpo": "261885107",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Cartão Corporativo",
+      "palavras_chave": [
+        "cartao",
+        "cartão",
+        "corporativo"
+      ],
+      "gatilho_pedido": "Solicitação de emissão de cartão corporativo para crédito de diárias em viagem",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "262565947",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Desenvolvimento da Delegacia Eletrônica",
+      "palavras_chave": [
+        "delegacia",
+        "desenvolvimento",
+        "eletrônica",
+        "informacoes",
+        "projeto"
+      ],
+      "gatilho_pedido": "Encaminhar o Memorando nº 1126/2026, contendo informações e considerações técnicas sobre o desenvolvimento da solução da Delegacia Eletrônica.",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "248458119",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Isolamento de Informações de Segurança Pública",
+      "palavras_chave": [
+        "encerramento",
+        "informações",
+        "isolamento",
+        "projeto",
+        "pública",
+        "relatorio",
+        "segurança"
+      ],
+      "gatilho_pedido": "Relatório de encerramento do projeto de Isolamento de Informações de Segurança Pública",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "193040292",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Aquisição de Serviço de Emissão de Certificados Digitais",
+      "palavras_chave": [
+        "aquisicao",
+        "aquisição",
+        "certificados",
+        "digitais",
+        "emissão",
+        "estudo",
+        "preliminar",
+        "serviço",
+        "tecnico"
+      ],
+      "gatilho_pedido": "Aquisição do serviço de emissão de Certificados Digitais para a Secretaria da Segurança Pública",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "259744385",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Modernização da Infraestrutura de Cabeamento Estruturado",
+      "palavras_chave": [
+        "cabeamento",
+        "estru",
+        "estruturado",
+        "infraestrutura",
+        "modernizacao",
+        "modernização"
+      ],
+      "gatilho_pedido": "A SESP-PR precisa modernizar a infraestrutura de cabeamento estruturado para resolver problemas de fragmentação, obsolescência e desconformidade técnica da rede local.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "252008675",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Contratação de Ambiente de Contingência e Disaster",
+      "palavras_chave": [
+        "ambiente",
+        "contingencia",
+        "contingência",
+        "contratacao",
+        "contratação",
+        "disaster"
+      ],
+      "gatilho_pedido": "Escolha de provedor em Nuvem (SERPRO Multicloud) para ambiente de Disaster Recovery dos sistemas alocados on premise na SESP",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": "Trata-se de apreciação do Estudo de Vantajosidade e Justificativa de Escolha de Provedor de Nuvem, referente à escolha da plataforma de computação em nuvem, por meio da solução SERPRO Multicloud, vinculada ao Protocolo nº [RG]. Diante do exposto, considerando as justificativas técnicas e econômico-financeiras apresentadas, APROVO o estudo e ACOLHO a recomendação de escolha da plataforma Microsoft Azure em observância aos princípios previstos na Lei Federal nº 14.133/2021."
+    },
+    {
+      "protocolo_limpo": "258293185",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Aquisição de equipamentos para atender as demandas da Infraestrutura de TIC",
+      "palavras_chave": [
+        "aquisicao",
+        "aquisição",
+        "atender",
+        "demandas",
+        "equipamentos",
+        "infraestrutura"
+      ],
+      "gatilho_pedido": "Aquisição de equipamentos para modernizar a infraestrutura de rede da CTIC e garantir a integridade e a confiabilidade do tráfego de dados.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "O padrão formal utilizado é o terceiro pessoa impessoal, com resumo de 2 pontos de resposta, utilizando expressões formais como 'Trata-se...' e 'Diante do exposto, encaminhe-se...'."
+    },
+    {
+      "protocolo_limpo": "251280967",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Solicitação de Proposta orçamentária",
+      "palavras_chave": [
+        "orcamentaria",
+        "orçamentária",
+        "proposta"
+      ],
+      "gatilho_pedido": "Solicitar a identificação e sanar pendências na resposta da Celepar",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "266854005",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Disponibilização de dados de boletins de ocorrência",
+      "palavras_chave": [
+        "boletins",
+        "disponibilizacao",
+        "disponibilização",
+        "ocorrência"
+      ],
+      "gatilho_pedido": "Solicitação de dados de boletins de ocorrência de natureza estelionato (2025 e 2026) para análise e investigação",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "266390289",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Hospedagem do servidor da solução Pathfinder",
+      "palavras_chave": [
+        "hospedagem",
+        "interesse",
+        "manifestacao",
+        "pathfinder",
+        "servidor",
+        "solucao",
+        "solução",
+        "utilizacao"
+      ],
+      "gatilho_pedido": "Manifestação de interesse na utilização da solução Pathfinder e solicitação de capacitação",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "246581665",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Execução do Contrato",
+      "palavras_chave": [
+        "acoes",
+        "contrato",
+        "execucao",
+        "execução",
+        "relacionadas"
+      ],
+      "gatilho_pedido": "Solicitação de ações relacionadas à execução do Contrato no 0307/2024 - GMS no 3461/2024 (Solução Greenplum)",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "234820958",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Solicitação de dados para o BI SADE",
+      "palavras_chave": [
+        "sade"
+      ],
+      "gatilho_pedido": "Solicitação de dados de veículos do Detran para o módulo 'Abordagens' do BI SADE",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "267046565",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Encerramento do Projeto SisTrânsito",
+      "palavras_chave": [
+        "encerramento",
+        "possibilidad",
+        "projeto",
+        "sistransito",
+        "sistrânsito"
+      ],
+      "gatilho_pedido": "Solicitação de continuidade do Projeto SisTrânsito após conclusão da etapa de desenvolvimento",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "260019058",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Exclusão de VPN",
+      "palavras_chave": [
+        "exclusão",
+        "usuarios"
+      ],
+      "gatilho_pedido": "Análise periódica dos registros de acessos à rede VPN da Secretaria de Estado da Segurança Pública e de seus órgãos vinculados",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "261383861",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Levantamento de Infraestrutura do sistema LPR",
+      "palavras_chave": [
+        "infraestrutura",
+        "levantamento",
+        "necessit",
+        "planejamento",
+        "projeto",
+        "sistema",
+        "subsidiar"
+      ],
+      "gatilho_pedido": "Solicitar informações sobre a operação atual da ferramenta LPR para subsidiar o planejamento do projeto ACT SESP/PMPR/UFPR",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "253815701",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Desenvolvimento de ferramenta de tecnologia",
+      "palavras_chave": [
+        "apresentacao",
+        "construcao",
+        "desenvolvimento",
+        "ferramenta",
+        "platafo",
+        "projeto",
+        "tecnologia"
+      ],
+      "gatilho_pedido": "Solicitação de cessão da cópia da base de dados do sistema SIGEP para desenvolver o software de Sistema de Reconhecimento Facial Forense – FACE HUNTER.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "267633118",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Gestão de solicitação de backup pasta DPC",
+      "palavras_chave": [
+        "backup",
+        "gestão",
+        "past",
+        "pasta"
+      ],
+      "gatilho_pedido": "Solicitar informações sobre diretrizes ou critérios para tratamento de solicitações de backup fora do prazo",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "246882207",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Classificação de Dados",
+      "palavras_chave": [
+        "classificacao",
+        "classificação",
+        "conforme",
+        "disposto"
+      ],
+      "gatilho_pedido": "Encaminhar protocolo ao Encarregado de Dados da Polícia Militar para classificação de dados",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "246883459",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Classificação de Dados",
+      "palavras_chave": [
+        "classificacao",
+        "classificação",
+        "conforme"
+      ],
+      "gatilho_pedido": "Solicitação de classificação de dados pessoais tratados pelos sistemas afetos ao Corpo de Bombeiros Militar Estadual",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "246883572",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Classificação de Dados",
+      "palavras_chave": [
+        "classificacao",
+        "classificação",
+        "conforme"
+      ],
+      "gatilho_pedido": "Classificar dados pessoais tratados pelos sistemas da PCIPR",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "246883696",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Classificação de Dados",
+      "palavras_chave": [
+        "classificacao",
+        "classificação",
+        "conforme",
+        "disposto"
+      ],
+      "gatilho_pedido": "Encaminhar protocolo ao Encarregado de Dados da Polícia Civil para classificação de dados",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "263105575",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Diagnóstico Estruturado de Maturidade em Governança",
+      "palavras_chave": [
+        "diagnostico",
+        "diagnóstico",
+        "estruturado",
+        "governanc",
+        "governança",
+        "maturidade"
+      ],
+      "gatilho_pedido": "Encaminhamento de Questionário de Diagnóstico Estruturado de Maturidade Institucional em Governança e Proteção de Dados Pessoais",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "265264298",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Validação de Usuários Ativos e Saneamento de Acessos",
+      "palavras_chave": [
+        "acessos",
+        "ativos",
+        "pcpr",
+        "saneamento",
+        "usuarios",
+        "usuários",
+        "validacao",
+        "validação"
+      ],
+      "gatilho_pedido": "Validação de usuários ativos e saneamento de acessos ao ecossistema analítico Greenplum",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": "O presente protocolo trata do Memorando nº 178/2026-SESP/CTIC/SIS, que solicita a validação dos usuários ativos e o saneamento dos acessos ao ecossistema analítico Greenplum, a partir de planilha de manutenção e revogação de acessos elaborada pelo CTIC/SESP. Acolho a informação técnica de 28/09/2026, segundo a qual a listagem encaminhada pelo CTIC considerou apenas os Delegados de Polícia e os logins com prefixo 'inv.', deixando de contemplar os Agentes de Polícia Judiciária identificados pelos prefixos 'apj.' e 'esc.' Dessa forma, a Polícia Civil do Paraná manifesta-se pela manutenção/disponibilização do acesso ao Greenplum a todos os usuários cujos logins contenham os prefixos DEL., INV., APJ. e ESC., excluídos os Papiloscopistas Policiais (prefixo 'pp_') e os usuários sem elegibilidade funcional para a ferramenta, a exemplo de estagiários e servidores administrativos, revelando-se inadequada, por ora, a validação nominal usuário a usuário."
+    },
+    {
+      "protocolo_limpo": "265264239",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Validação de usuários ativos e saneamento de acessos",
+      "palavras_chave": [
+        "acessos",
+        "ativos",
+        "pppr",
+        "saneamento",
+        "usuarios",
+        "usuários",
+        "validacao",
+        "validação"
+      ],
+      "gatilho_pedido": "Validar usuários ativos e sanear acessos ao ecossistema analítico Greenplum",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "247680411",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Privatização da CELEPAR",
+      "palavras_chave": [
+        "acesso",
+        "celepar",
+        "disponibilizacao",
+        "isolamento",
+        "privatização",
+        "projeto"
+      ],
+      "gatilho_pedido": "Solicitação de parecer sobre a celebração de novo contrato com a CELEPAR pelo período de cinco anos",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": "O Grupo Permanente de Trabalho instituído pela Resolução nº 251/2025, após análise das informações apresentadas pelo Centro de Tecnologia da Informação e Comunicação da SESP, concluiu que não existe previsão orçamentária para celebração de contrato por 5 anos com a CELEPAR. Recomenda-se manter o contrato renovado em 01/07/2025, com vigência de mais dois anos, tendo como data de encerramento o dia 30/06/2027."
+    },
+    {
+      "protocolo_limpo": "256706156",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Implementação de Solução Tecnológica com Inteligência Artificial",
+      "palavras_chave": [
+        "apresentacao",
+        "artificial",
+        "implementacao",
+        "implementação",
+        "inteligência",
+        "projeto",
+        "solu",
+        "solução",
+        "tecnológica"
+      ],
+      "gatilho_pedido": "Implementar projeto 'SERENA' para atendimento de ocorrências com inteligência artificial",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "261252899",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Integração com BOU",
+      "palavras_chave": [
+        "integração"
+      ],
+      "gatilho_pedido": "Solicitação de dados estatísticos do sistema de Boletim de Ocorrência Unificado (BOU) para integração com a Intranet PMPR",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Ciente e encaminhamento para análise da demanda apresentada, sem resposta formal substantiva"
+    },
+    {
+      "protocolo_limpo": "263939549",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Acesso a Produção",
+      "palavras_chave": [
+        "acesso",
+        "concessao",
+        "producao",
+        "produção"
+      ],
+      "gatilho_pedido": "Solicitação de prorrogação da concessão temporária de acesso aos bancos de dados e a determinados grupos de aplicações em ambiente de produção",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se de pedido de prorrogação da concessão temporária de acesso aos bancos de dados e a determinados grupos de aplicações em ambiente de produção, conforme indicado no memorando de mov 2. Encaminhe-se para análise e providências."
+    },
+    {
+      "protocolo_limpo": "265281966",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Adequação Contratual",
+      "palavras_chave": [
+        "adequação",
+        "contratual",
+        "prestacao",
+        "servico",
+        "solucao"
+      ],
+      "gatilho_pedido": "Regularização e higienização de cadastros e adequação contratual para ajustar quantitativo de licenças",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "236006581",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Integração de Dados da SEED",
+      "palavras_chave": [
+        "fins",
+        "integração",
+        "seed",
+        "seguranc"
+      ],
+      "gatilho_pedido": "Solicitação de dados da SEED para fins de segurança pública, com objetivo de obter informações para integração com o Projeto I2 da SESP.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "259956498",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Exclusão de VPN",
+      "palavras_chave": [
+        "exclusão",
+        "usuarios"
+      ],
+      "gatilho_pedido": "Recomendação de exclusão de credenciais de VPN inativas para mitigar vulnerabilidades e otimizar recursos financeiros",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "263558103",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Governança da Informação",
+      "palavras_chave": [
+        "governanca",
+        "governança",
+        "informação",
+        "questionario",
+        "respostas"
+      ],
+      "gatilho_pedido": "Encaminhar questionário de Governança da Informação para análise e elaborar relatório consolidado",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "256443783",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Gestão de Acesso Privilegiado",
+      "palavras_chave": [
+        "acesso",
+        "demanda",
+        "documento",
+        "formalizacao",
+        "gestão",
+        "privilegiado"
+      ],
+      "gatilho_pedido": "Contratação de solução de Gestão de Acesso Privilegiado (PAM) para elevar o nível de segurança cibernética da SESP",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "261076160",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Exclusão de VPN",
+      "palavras_chave": [
+        "egsys",
+        "exclusão",
+        "junto",
+        "providencias"
+      ],
+      "gatilho_pedido": "Solicitação de providências junto à EgSys para repasse tecnológico e governança dos bancos de dados do SADE.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "262545555",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Estruturação do Data Lake Corporativo",
+      "palavras_chave": [
+        "corporativo",
+        "data",
+        "estruturacao",
+        "estruturação",
+        "lake"
+      ],
+      "gatilho_pedido": "Solicitar indicação de servidores para compor a governança e execução do Data Lake Corporativo da SESP/PR",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "262544559",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Estruturação do Data Lake Corporativo",
+      "palavras_chave": [
+        "corporativo",
+        "data",
+        "estruturacao",
+        "estruturação",
+        "lake"
+      ],
+      "gatilho_pedido": "Solicitar indicação de servidores para governança e execução do projeto de estruturação do Data Lake Corporativo da SESP/PR",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "260013840",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Exclusão de VPN",
+      "palavras_chave": [
+        "cientifica",
+        "exclusão",
+        "policia",
+        "usuarios"
+      ],
+      "gatilho_pedido": "Realizar auditoria dos acessos VPN das contas Daniel Preti, Felix Barboni e Tatiane Prussak",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "O despacho foi emitido em 1ª pessoa, com uso de expressões formais como 'Trata-se de despacho emitido' e 'Considerando a solicitação'. O objetivo é identificar e, se necessário, cancelar as credenciais inativas."
+    },
+    {
+      "protocolo_limpo": "250174799",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Solicitação de autorização para a disponibilidade do acesso à base do BOU",
+      "palavras_chave": [
+        "acesso",
+        "autorizacao",
+        "autorização",
+        "base",
+        "disponibilidade"
+      ],
+      "gatilho_pedido": "Solicitação de autorização para a disponibilidade do acesso à base do BOU com dados reais referentes aos últimos dois anos.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "261078872",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Desligamento de Máquinas Virtuais",
+      "palavras_chave": [
+        "desligamento",
+        "informacao",
+        "máquinas",
+        "quanto",
+        "virtuais"
+      ],
+      "gatilho_pedido": "Solicitação de desligamento de máquinas virtuais hospedadas na CELEPAR",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "251205345",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Política Estadual de Governança de TIC",
+      "palavras_chave": [
+        "aprovacao",
+        "comunicacao",
+        "estadual",
+        "governança",
+        "politica",
+        "política"
+      ],
+      "gatilho_pedido": "Aprovação da Política Estadual de Governança de TIC e providências correlatas",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "219969651",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Acesso ao Banco de dados Sade",
+      "palavras_chave": [
+        "acesso",
+        "banco",
+        "sade"
+      ],
+      "gatilho_pedido": "Solicitar acesso de leitura ao banco de dados Sade para desenvolver novas aplicações",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "259287235",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Acesso ao sistema SADE",
+      "palavras_chave": [
+        "acesso",
+        "banco",
+        "sade",
+        "sistema"
+      ],
+      "gatilho_pedido": "Solicitação de acesso aos bancos de dados do sistema SADE para monitorar e manter as integrações ativas entre o SADE e o Portal PMPR, subsidiar desenvolvimentos, prestar suporte e gerar relatórios de auditoria.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "259247381",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Criação de VM destinada ao banco PostgreSQL",
+      "palavras_chave": [
+        "banco",
+        "criacao",
+        "criação",
+        "destinada",
+        "postgresql"
+      ],
+      "gatilho_pedido": "Solicitação de criação de máquina virtual para hospedar banco de dados PostgreSQL do projeto UTFPR",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "259754070",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Resolução CGD-SI",
+      "palavras_chave": [
+        "conselho",
+        "digital",
+        "estadual",
+        "governanca",
+        "resolução"
+      ],
+      "gatilho_pedido": "Solicitar confirmação de recebimento de expediente da Casa Civil.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "246830444",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Solicitação de Informações sobre Aplicações Internas",
+      "palavras_chave": [
+        "acerca",
+        "aplicacoes",
+        "aplicações",
+        "informacoes",
+        "informações",
+        "internas"
+      ],
+      "gatilho_pedido": "Solicitar informações sobre aplicações internas, incluindo quantidade de máquinas virtuais, características técnicas, sistemas em execução e nível de segurança da informação.",
+      "tipo_decisao": "ENCAMINHADO_TERCEIRO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "O presente protocolo foi encaminhado à SESP/CTIC para ciência e registro das informações apresentadas, bem como para eventuais orientações complementares que se fizerem necessárias."
+    },
+    {
+      "protocolo_limpo": "183337700",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Desenvolvimento de Ferramenta IDAA",
+      "palavras_chave": [
+        "analise",
+        "desenvolvimento",
+        "ferramenta",
+        "homologado",
+        "idaa",
+        "solicito",
+        "tecnic"
+      ],
+      "gatilho_pedido": "Solicitar providências para provisionar técnicos e estabelecer cronograma de trabalho para desenvolver funcionalidades na ferramenta IDAA",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "258284810",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Dimensionamento de Licenças",
+      "palavras_chave": [
+        "dimensionamento",
+        "esclarecimentos",
+        "licenças",
+        "tecnicos"
+      ],
+      "gatilho_pedido": "Verificar se o quantitativo de 700 licenças contratadas está alinhado à necessidade real da SESP",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "255465104",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Elaboração do Guia de Governança de Tecnologia da Informação",
+      "palavras_chave": [
+        "elaboracao",
+        "elaboração",
+        "governanca",
+        "governança",
+        "guia",
+        "informação",
+        "tecnologia"
+      ],
+      "gatilho_pedido": "Solicitação de ciência da publicação oficial das versões atualizadas da Política de Segurança da Informação e Comunicação (POSIC) e do Guia de Governança de TIC",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se das orientações, referente às novas diretrizes institucionais de TIC. Em atendimento à solicitação, informo que o conteúdo foi devidamente divulgado aos servidores por meio de e-mail institucional."
+    },
+    {
+      "protocolo_limpo": "242558979",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "LGPD",
+      "palavras_chave": [
+        "inventario",
+        "lgpd",
+        "pessoais",
+        "sistemas"
+      ],
+      "gatilho_pedido": "Encaminhar inventários de dados pessoais de 11 bases analíticas da SESP/PR para subsidiar a definição de políticas de tratamento necessárias.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se do encaminhamento dos inventários de dados pessoais de 11 bases analíticas, com sugestão de organização e critérios para preenchimento das planilhas. Tão logo concluído, será marcada reunião do Comitê de Gestão de Dados para capacitação sobre LGPD e objetivos do inventário."
+    },
+    {
+      "protocolo_limpo": "217023815",
+      "caixa_setor": "SESP/CTIC/SCC",
+      "tema": "Integração de sistemas informatizados",
+      "palavras_chave": [
+        "forcas",
+        "informatizados",
+        "integracao",
+        "integração",
+        "sistemas"
+      ],
+      "gatilho_pedido": "Integração do Sistema de Registro de Investigações (SRI) com bases de dados cadastrais de concessionárias e órgãos públicos",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se da integração do Sistema de Registro de Investigações (SRI) com bases de dados cadastrais de concessionárias e órgãos públicos, retornando pela CELEPAR ao Departamento de Tecnologia da Informação e Inovação, após a manifestação técnica daquela instituição, para consolidação da análise e encaminhamento a este Centro de Tecnologia; Sanadas as pendências de viabilidade técnica em relação à integração entre os sistemas GLIFI, SRI e JUCEPAR, encaminha-se o presente protocolo ao setor CTIC/SCC (subdivisão de contratos e convênios) para manifestação, em observância à solicitação do Delegado de Polícia Dr. Leandro Farnese Teixeira, do Departamento de Tecnologia da Informação e Inovação, para verificação quanto à formalização de convênio ou termo de cooperação técnica entre a SESP/PCPR e a JUCEPAR, recomendando-se que seja avaliada a ampliação do instrumento já em tramitação no e-Protocolo nº [RG] (GLIFI)."
+    },
+    {
+      "protocolo_limpo": "264264952",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Atualização de bairros SADE",
+      "palavras_chave": [
+        "atualizacao",
+        "atualização",
+        "bairros",
+        "sade"
+      ],
+      "gatilho_pedido": "Solicitação de atualização e inclusão de bairros e logradouros do município de Farol/PR no Sistema SADE",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "241927873",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Inventário de Dados Pessoais",
+      "palavras_chave": [
+        "inventario",
+        "inventário",
+        "pessoais",
+        "sistemas"
+      ],
+      "gatilho_pedido": "Encaminhar inventário de dados pessoais de 6 sistemas da SESP/PR para subsidiar a definição de políticas de tratamento de dados.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "221466330",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Solicitação de banco de dados atualizado",
+      "palavras_chave": [
+        "atualizado",
+        "banco",
+        "endere"
+      ],
+      "gatilho_pedido": "Solicitação de banco de dados atualizado de endereços de usuários ambientais com Alertas Mapbiomas em seus imóveis",
+      "tipo_decisao": "DEVOLVIDO_ORIGEM",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "O presente expediente é devolvido à origem para análise quanto ao mérito do pedido e adoção das providências que entender cabíveis, considerando a necessidade de verificação da atualidade e da subsistência da demanda."
+    },
+    {
+      "protocolo_limpo": "250598505",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Governança de Acessos aos Bancos de Dados",
+      "palavras_chave": [
+        "acessos",
+        "bancos",
+        "governanca",
+        "governança"
+      ],
+      "gatilho_pedido": "Solicitação de confirmação de usuários e perfis de aplicação para a segunda fase da governança de acessos aos bancos de dados",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "244816282",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Preenchimento de Planilha",
+      "palavras_chave": [
+        "colunas",
+        "faltantes",
+        "planilha",
+        "preenchimento"
+      ],
+      "gatilho_pedido": "Preenchimento das colunas faltantes da planilha em anexo para controle de acesso a base de dados.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "250167296",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Solicitação de Informações Técnicas",
+      "palavras_chave": [
+        "informacoes",
+        "informações",
+        "tecnicas",
+        "técnicas"
+      ],
+      "gatilho_pedido": "Solicitação de informações técnicas para validação prévia das condições de observabilidade, auditoria e controle do ambiente computacional que será utilizado pela instituição parceira.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "225149550",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Acesso ao Sistema GDL/PCP",
+      "palavras_chave": [
+        "acesso",
+        "mapeamento",
+        "mortes",
+        "ocorridas",
+        "sistema",
+        "violentas"
+      ],
+      "gatilho_pedido": "Solicitação de acesso ao Sistema GDL/PCP para uso de dados do SCN pela Corregedoria-Geral da PMPR",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Orientação para complementar as informações solicitadas e implementar cruzamento de dados junto ao Sistema SCOL x SCN"
+    },
+    {
+      "protocolo_limpo": "250182210",
+      "caixa_setor": "SESP/CTIC/SGD",
+      "tema": "Autorização para conectividade dos dados do banco",
+      "palavras_chave": [
+        "autorizacao",
+        "autorização",
+        "banco",
+        "conectividade"
+      ],
+      "gatilho_pedido": "Solicitação de autorização para conectividade dos dados do banco BOU ao ambiente GCP (Google Cloud) para a POC 2",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "264653401",
+      "caixa_setor": "SESP/CTIC/SGTIC",
+      "tema": "Revisão de Estatística de Roubo de Veículos",
+      "palavras_chave": [
+        "estatistica",
+        "estatística",
+        "revisao",
+        "revisão",
+        "roubo",
+        "veículos"
+      ],
+      "gatilho_pedido": "Solicitação de revisão da estatística de Roubo de veículos do munícipio de Congonhinhas",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "269377674",
+      "caixa_setor": "SESP/CTIC/SGTIC",
+      "tema": "Aprovação do PDTIC",
+      "palavras_chave": [
+        "aprovacao",
+        "aprovação",
+        "consolidado",
+        "pdtic",
+        "sesp"
+      ],
+      "gatilho_pedido": "Aprovar a proposta consolidada do Plano Diretor de Tecnologia da Informação e Comunicação (PDTIC) da Secretaria de Estado da Segurança Pública e de seus órgãos de execução programática vinculados para o biênio 2027-2028.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": false,
+      "exemplo_despacho_real": ""
+    },
+    {
+      "protocolo_limpo": "267964750",
+      "caixa_setor": "SESP/CTIC/SGTIC",
+      "tema": "PDTIC 2027/28",
+      "palavras_chave": [
+        "elaboracao",
+        "pdtic"
+      ],
+      "gatilho_pedido": "Encaminhar a primeira versão do PDTIC 2027/28 para conhecimento da CTIC/SESP.",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "Trata-se de Memorando nº 45/2026, referente informação que a primeira versão do PDTIC 2027/28 referente ao Departamento de Polícia Penal do Estado do Paraná (DEPPEN); Restitua-se ao CTIC/SESP para demais deliberações."
+    },
+    {
+      "protocolo_limpo": "266579543",
+      "caixa_setor": "SESP/CTIC/SGTIC",
+      "tema": "Alinhamento na Elaboração do PDTIC",
+      "palavras_chave": [
+        "alinhamento",
+        "elaboracao",
+        "elaboração",
+        "pdtic"
+      ],
+      "gatilho_pedido": "Solicitação de prorrogação do prazo de entrega do PDTIC para o dia 10/11 e atualização do documento PETIC",
+      "tipo_decisao": "ATENDIDO",
+      "tem_texto_real": true,
+      "exemplo_despacho_real": "O PDTIC será atualizado em aproximadamente dois meses, a tempo para as aquisições planejadas para o primeiro semestre. A solicitação de prorrogação do prazo final foi protocolada junto à Casa Civil e a próxima reunião foi pré-agendada para os dias 12 ou 13 de novembro."
+    }
+  ]
+}

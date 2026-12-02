@@ -1,4 +1,5 @@
 import os
+from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from src.utils.user_profile import (
     carregar_config_usuario,
@@ -19,16 +20,16 @@ class Settings(BaseSettings):
     USUARIO_PROTOCOLO: str = ""
     SENHA_PROTOCOLO: str = ""
     SETOR_PROTOCOLO: str = "SESP/CTIC/SGD"
+    SETORES_USUARIO: List[str] = []
     ATRIBUICAO_SETOR: str = ""
+    PASTA_MODELOS_RESPOSTA: str = ""
 
-    # Configurações do Ollama e Controle de Recursos ("Freio de CPU")
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.1-8b"
     OLLAMA_MODEL_RAPIDO: str = "llama3.2:latest"
     OLLAMA_NUM_CTX: int = 6144
     OLLAMA_NUM_THREAD: int = 4
 
-    # Caminhos padrão de saída, temporários, logs e modelo oficial
     PASTA_RELATORIOS: str = os.path.join(_PASTA_DADOS, "relatorios")
     PASTA_TEMP_PDFS: str = os.path.join(_PASTA_DADOS, "temp_pdfs")
     PASTA_LOGS: str = os.path.join(_PASTA_DADOS, "logs_debug")
@@ -40,13 +41,23 @@ class Settings(BaseSettings):
 
 
 def carregar_settings() -> Settings:
-    """Carrega Settings (.env / ambiente) e sobrepõe com o perfil salvo em %APPDATA%, se existir."""
     instancia = Settings()
 
     cfg_usuario = carregar_config_usuario()
+    campos_opcionais_limpaveis = {"PASTA_MODELOS_RESPOSTA", "CAMINHO_MODELO_USUARIO", "ATRIBUICAO_SETOR"}
+
     for chave, valor in cfg_usuario.items():
-        if hasattr(instancia, chave) and valor not in (None, ""):
+        if not hasattr(instancia, chave):
+            continue
+        if chave in campos_opcionais_limpaveis and valor is not None:
             setattr(instancia, chave, valor)
+        elif valor not in (None, "", []):
+            setattr(instancia, chave, valor)
+
+    if instancia.SETORES_USUARIO:
+        instancia.SETOR_PROTOCOLO = instancia.SETORES_USUARIO[0]
+    elif instancia.SETOR_PROTOCOLO:
+        instancia.SETORES_USUARIO = [instancia.SETOR_PROTOCOLO]
 
     usuario_dpapi, senha_dpapi = carregar_credenciais_seguras()
     if usuario_dpapi and senha_dpapi:
