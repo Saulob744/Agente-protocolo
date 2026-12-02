@@ -23,15 +23,8 @@ def load_system_prompt() -> str:
         return f.read()
 
 
-# =========================================================================
-# NÚCLEO 1: TRADUTOR DE FUNÇÕES PYTHON -> CARDÁPIO JSON PARA A IA
-# =========================================================================
 def converter_funcao_em_tool(funcao: Callable) -> Dict[str, Any]:
-    """
-    Lê automaticamente o nome, os parâmetros e a docstring (dica em texto)
-    de uma função Python e monta a ficha descritiva para o cérebro da IA.
-    A IA NÃO vê o código interno da função — apenas o que sai daqui!
-    """
+    """Extrai assinatura e docstring de uma função Python para o cardápio JSON do agente."""
     assinatura = inspect.signature(funcao)
     descricao = " ".join((inspect.getdoc(funcao) or "Sem descrição.").split())
 
@@ -53,10 +46,7 @@ def converter_funcao_em_tool(funcao: Callable) -> Dict[str, Any]:
 
 
 def montar_prompt_com_cardapio(cardapio_tools: List[Dict[str, Any]]) -> str:
-    """
-    Une as diretrizes do system_prompt.md com o cardápio JSON de ferramentas
-    e define o contrato estrito de resposta JSON (compatível com qualquer modelo GGUF/Ollama).
-    """
+    """Une system_prompt.md, cardápio de ferramentas e contrato JSON estrito."""
     base = load_system_prompt()
     cardapio_txt = json.dumps(cardapio_tools, ensure_ascii=False, indent=2)
 
@@ -77,14 +67,8 @@ A cada passo, responda APENAS um único objeto JSON neste formato exato:
     return base + contrato_json
 
 
-# =========================================================================
-# NÚCLEO 2: PONTE DE COMUNICAÇÃO PYTHON <-> OLLAMA (PORTA 11434)
-# =========================================================================
 def consultar_ollama(historico: List[Dict[str, str]]) -> Dict[str, Any]:
-    """
-    Envia o histórico para o Ollama local usando o cliente compatível com qualquer versão,
-    garantindo extração segura do JSON de decisão.
-    """
+    """Envia o histórico ao Ollama local e extrai o JSON de decisão."""
     try:
         conteudo_bruto = chamar_ollama_chat(
             base_url=settings.OLLAMA_BASE_URL,
@@ -102,16 +86,8 @@ def consultar_ollama(historico: List[Dict[str, str]]) -> Dict[str, Any]:
         return {"pensamento": "Falha de formatação JSON", "acao": "observar_pagina_atual", "argumentos": {}}
 
 
-# =========================================================================
-# NÚCLEO 3: O MAESTRO (LOOP AUTÔNOMO + GESTÃO DE MEMÓRIA CURTA)
-# =========================================================================
 def compactar_mapas_antigos(historico: List[Dict[str, str]], manter_ultimas: int = 6):
-    """
-    Evita que o histórico estoure o num_ctx (4096/6144 tokens) em filas grandes:
-    1) Substitui mapas HTML antigos por aviso curto;
-    2) Mantém sempre [system, missao_inicial] + apenas as últimas N mensagens,
-       pois o [Placar da Sessão] mais recente já informa todo o estado atual.
-    """
+    """Compacta observações antigas e mantém janela deslizante para não estourar o num_ctx."""
     compactados = 0
     for msg in historico:
         if msg.get("role") == "user" and msg.get("content", "").startswith("[RESULTADO observar_pagina_atual]"):
@@ -127,13 +103,7 @@ def compactar_mapas_antigos(historico: List[Dict[str, str]], manter_ultimas: int
 
 
 def executar_loop_agente(objetivo_missao: str, lista_funcoes: List[Callable], max_passos: int = 35) -> str:
-    """
-    Ciclo principal do Agente:
-    1. Monta o histórico zerado desta execução com o cardápio de ferramentas;
-    2. Pergunta para a IA qual ferramenta usar (recebendo pensamento + ação em JSON);
-    3. Executa a ferramenta escolhida e devolve a observação para o histórico;
-    4. Repete até a IA responder "acao": "FINALIZAR".
-    """
+    """Executa o loop autônomo do agente até finalizar ou atingir max_passos."""
     logger.info(f"=== Iniciando Loop Autônomo do Agente (max_passos={max_passos}) ===")
     mapa_execucao = {fn.__name__: fn for fn in lista_funcoes}
     cardapio_tools = [converter_funcao_em_tool(fn) for fn in lista_funcoes]
