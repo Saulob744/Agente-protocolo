@@ -381,8 +381,8 @@ class ProtocoloAIAnalyzer:
         )
 
         texto_limpo = _limpar_ruido(texto_documento)
-        trecho_seguro = texto_limpo[:18000]
-        eh_extenso = len(trecho_seguro) > 6000
+        trecho_seguro = texto_limpo[:12000]
+        eh_extenso = len(texto_limpo) > 6000
         local_atual = (
             metadados.get("local_atual")
             or metadados.get("caixa_origem")
@@ -533,7 +533,7 @@ Seja estritamente factual e nunca invente informações ausentes no documento.""
 
         andamentos_txt = str(metadados.get("andamentos_completo") or "").strip()
         bloco_andamentos = (
-            f"\n\nHistórico de andamentos (#tabelaAndamentos):\n{andamentos_txt[:2500]}"
+            f"\n\nHistórico de andamentos (#tabelaAndamentos):\n{andamentos_txt[:1500]}"
             if andamentos_txt
             else ""
         )
