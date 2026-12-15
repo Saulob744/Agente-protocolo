@@ -1,12 +1,14 @@
 import json
 import os
 import re
+import shutil
 import sys
 import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
+from docx import Document
 
 from config.settings import settings
 from src.browser.session import aplicar_baixa_prioridade_windows, get_browser_session
@@ -411,7 +413,11 @@ def buscar_exemplos_parecidos(
     return [item[1] for item in ranqueados[:top_k]]
 
 
-def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int = 15) -> str:
+def executar_aprendizado_setores(
+    max_por_tema: int = 2,
+    max_amostras_sessao: int = 15,
+    ao_atualizar_progresso: Optional[Callable[[int, int, str], None]] = None,
+) -> str:
     aplicar_baixa_prioridade_windows()
     inicio_total = time.perf_counter()
     logger.info("============================================================")
@@ -452,6 +458,8 @@ def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int
         novos_aprendidos = 0
         for idx, reg in enumerate(amostras, start=1):
             num = reg["protocolo_limpo"]
+            if ao_atualizar_progresso:
+                ao_atualizar_progresso(idx - 1, len(amostras), f"Estudando {idx}/{len(amostras)}: {reg['protocolo']}...")
             logger.info(
                 f"[Aprendizado {idx}/{len(amostras)}] Estudando {reg['protocolo']} "
                 f"(assunto='{reg.get('chave_assunto')}', caixa='{reg.get('caixa_setor')}')"
@@ -468,6 +476,8 @@ def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int
 
             if not texto_pdf:
                 salvar_base_conhecimento(base)
+            if ao_atualizar_progresso:
+                ao_atualizar_progresso(idx, len(amostras), f"Aprendido {idx}/{len(amostras)}: {reg['protocolo']}")
                 continue
 
             conhecimento = extrair_conhecimento_do_pdf(
@@ -503,6 +513,8 @@ def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int
                 logger.info(f"[Aprendizado +1] Precedente real adicionado: '{tema_limpo}' ({len(palavras_chave)} keywords).")
 
             salvar_base_conhecimento(base)
+            if ao_atualizar_progresso:
+                ao_atualizar_progresso(idx, len(amostras), f"Aprendido {idx}/{len(amostras)}: {reg['protocolo']}")
 
     caminho_md = gerar_markdown_regras(base)
     duracao = time.perf_counter() - inicio_total
@@ -512,3 +524,170 @@ def executar_aprendizado_setores(max_por_tema: int = 2, max_amostras_sessao: int
         f"Novos precedentes: {novos_aprendidos} | Ativos na base limpa: {ativos_total} ==="
     )
     return caminho_md
+
+
+def _ler_indice_relatorios(pasta_rel: str) -> tuple[str, Dict[str, Any]]:
+    caminho_indice = os.path.join(pasta_rel, "indice_analisados.json")
+    if not os.path.exists(caminho_indice):
+        return caminho_indice, {}
+    try:
+        with open(caminho_indice, "r", encoding="utf-8") as f:
+            dados = json.load(f)
+        return caminho_indice, dados if isinstance(dados, dict) else {}
+    except Exception:
+        return caminho_indice, {}
+
+
+def _extrair_texto_docx_aprovado(caminho_docx: str) -> str:
+    doc = Document(caminho_docx)
+    paragrafos = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+    linhas_filtradas = []
+    for p in paragrafos:
+        low = p.lower()
+        if low.startswith("protocolo:") or low.startswith("assunto:") or "datado e assinado" in low:
+            continue
+        linhas_filtradas.append(p)
+    return "\n".join(linhas_filtradas).strip()
+
+
+def listar_despachos_pendentes_aprovacao(pasta_relatorios: Optional[str] = None) -> List[Dict[str, str]]:
+    """Lista despachos .docx na pasta de relatórios que ainda aguardam aval do usuário."""
+    pasta_rel = pasta_relatorios or settings.PASTA_RELATORIOS
+    if not pasta_rel or not os.path.isdir(pasta_rel):
+        return []
+
+    _, indice = _ler_indice_relatorios(pasta_rel)
+    pendentes: List[Dict[str, str]] = []
+
+    for nome in sorted(os.listdir(pasta_rel)):
+        if not (nome.lower().startswith("despacho_") and nome.lower().endswith(".docx")):
+            continue
+        if nome.startswith("~$"):
+            continue
+        caminho = os.path.join(pasta_rel, nome)
+        if not os.path.isfile(caminho):
+            continue
+
+        num_limpo = re.sub(r"\D", "", nome)
+        reg = indice.get(num_limpo, {})
+        if reg.get("status_aprovacao") in ("APROVADO", "DESCARTADO"):
+            continue
+
+        dados_est = reg.get("dados_estruturados") or {}
+        assunto = str(dados_est.get("assunto") or "").strip()
+        if not assunto:
+            caminho_md = os.path.join(pasta_rel, f"resumo_{num_limpo}.md")
+            if os.path.exists(caminho_md):
+                try:
+                    with open(caminho_md, "r", encoding="utf-8") as f:
+                        m = re.search(r"-\s*\*\*Assunto Principal:\*\*\s*(.+)", f.read())
+                        if m:
+                            assunto = m.group(1).strip()
+                except Exception:
+                    pass
+
+        prot_fmt = (
+            f"{num_limpo[:2]}.{num_limpo[2:5]}.{num_limpo[5:8]}-{num_limpo[8:]}"
+            if len(num_limpo) == 9
+            else num_limpo
+        )
+        pendentes.append({
+            "protocolo_limpo": num_limpo,
+            "protocolo": prot_fmt,
+            "assunto": assunto or f"Despacho {prot_fmt}",
+            "arquivo_docx": caminho,
+            "nome_arquivo": nome,
+        })
+
+    return pendentes
+
+
+def aprovar_despacho_para_matriz(caminho_docx: str, pasta_relatorios: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Aprova um despacho revisado pelo usuário: extrai o texto final do .docx,
+    anonimiza dados pessoais, grava na matriz de conhecimento com prioridade máxima
+    e move o arquivo para a subpasta 'aprovados/'.
+    """
+    pasta_rel = pasta_relatorios or settings.PASTA_RELATORIOS
+    if not os.path.exists(caminho_docx):
+        raise FileNotFoundError(f"Arquivo não encontrado: {caminho_docx}")
+
+    texto_bruto = _extrair_texto_docx_aprovado(caminho_docx)
+    if len(texto_bruto) < 30:
+        raise ValueError("O documento está vazio ou curto demais para virar precedente.")
+
+    texto_limpo = anonimizar_texto_lgpd(texto_bruto)
+    nome_arq = os.path.basename(caminho_docx)
+    num_limpo = re.sub(r"\D", "", nome_arq)
+
+    caminho_indice, indice = _ler_indice_relatorios(pasta_rel)
+    reg = indice.get(num_limpo, {})
+    dados_est = reg.get("dados_estruturados") or {}
+    assunto = str(dados_est.get("assunto") or f"Despacho {num_limpo}").strip()
+    prot_fmt = (
+        f"{num_limpo[:2]}.{num_limpo[2:5]}.{num_limpo[5:8]}-{num_limpo[8:]}"
+        if len(num_limpo) == 9
+        else num_limpo
+    )
+
+    pasta_aprovados = os.path.join(pasta_rel, "aprovados")
+    os.makedirs(pasta_aprovados, exist_ok=True)
+    destino_docx = os.path.join(pasta_aprovados, nome_arq)
+
+    try:
+        shutil.move(caminho_docx, destino_docx)
+    except PermissionError as e:
+        raise PermissionError(
+            "O documento está aberto no Word. Feche o Word antes de aprovar para que ele possa ser movido."
+        ) from e
+
+    base = carregar_base_conhecimento()
+    casos = [c for c in base.get("casos", []) if c.get("protocolo_limpo") != num_limpo]
+    setor_usuario = (settings.SETORES_USUARIO[0] if settings.SETORES_USUARIO else settings.SETOR_PROTOCOLO) or ""
+    palavras_chave = _gerar_palavras_chave(assunto, texto_limpo[:400], "")
+
+    casos.append({
+        "protocolo": prot_fmt,
+        "protocolo_limpo": num_limpo,
+        "caixa_setor": setor_usuario.split(" - ")[0].strip(),
+        "chave_assunto": normalizar_assunto(detalhamento=assunto),
+        "tema": anonimizar_texto_lgpd(assunto),
+        "palavras_chave": palavras_chave,
+        "gatilho_pedido": anonimizar_texto_lgpd(assunto),
+        "condicao_decisao": "Validado pelo usuário após uso real",
+        "tipo_decisao": "ATENDIDO",
+        "tem_texto_real": True,
+        "validado_usuario": True,
+        "exemplo_despacho_real": texto_limpo[:2500],
+    })
+    base["casos"] = casos
+    if num_limpo and num_limpo not in base["protocolos_estudados"]:
+        base["protocolos_estudados"].append(num_limpo)
+
+    salvar_base_conhecimento(base)
+    gerar_markdown_regras(base)
+
+    if num_limpo:
+        reg["status_aprovacao"] = "APROVADO"
+        reg["arquivo_docx"] = destino_docx
+        reg["arquivo"] = destino_docx
+        indice[num_limpo] = reg
+        with open(caminho_indice, "w", encoding="utf-8") as f:
+            json.dump(indice, f, ensure_ascii=False, indent=2)
+
+    logger.info(f"[Matriz Conhecimento] Despacho {prot_fmt} aprovado, movido para '{destino_docx}' e salvo com validado_usuario=True.")
+    return {"protocolo": prot_fmt, "assunto": assunto, "destino": destino_docx}
+
+
+def descartar_despacho_aprovacao(caminho_docx: str, pasta_relatorios: Optional[str] = None) -> None:
+    """Remove um rascunho da fila de aprovação sem adicioná-lo à matriz de conhecimento."""
+    pasta_rel = pasta_relatorios or settings.PASTA_RELATORIOS
+    num_limpo = re.sub(r"\D", "", os.path.basename(caminho_docx))
+    if not num_limpo:
+        return
+    caminho_indice, indice = _ler_indice_relatorios(pasta_rel)
+    reg = indice.get(num_limpo, {})
+    reg["status_aprovacao"] = "DESCARTADO"
+    indice[num_limpo] = reg
+    with open(caminho_indice, "w", encoding="utf-8") as f:
+        json.dump(indice, f, ensure_ascii=False, indent=2)

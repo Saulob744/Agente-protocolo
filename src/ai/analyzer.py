@@ -149,6 +149,8 @@ def buscar_exemplo_semelhante(
             continue
 
         pontuacao = matches * 2
+        if caso.get("validado_usuario"):
+            pontuacao += 4
         caixa_caso = caso.get("caixa_setor", "").strip()
         if caixa_caso and caixa_caso in setores_ativos:
             pontuacao += 1
@@ -194,6 +196,8 @@ class ProtocoloAIAnalyzer:
         os.makedirs(self.pasta_relatorios, exist_ok=True)
         self.caminho_indice = os.path.join(self.pasta_relatorios, "indice_analisados.json")
         self.resultados_sessao = []
+        self.pendencias_usuario = []
+        self.pendencias_verificadas = False
         logger.debug(
             f"[Init] ProtocoloAIAnalyzer pronto | modelo={self.model} | threads={settings.OLLAMA_NUM_THREAD} | url={self.base_url}"
         )
@@ -749,12 +753,33 @@ Seja estritamente factual e nunca invente informações ausentes no documento.""
 
         linhas = [
             f"# Painel Consolidado de Triagem — e-Protocolo ({agora})",
-            f"**Caixa(s):** `{setores_txt}` | **Total processado nesta execução:** {len(self.resultados_sessao)}\n",
+            f"**Caixa(s):** `{setores_txt}` | **Em Minhas Pendências:** {len(self.pendencias_usuario)} | **Processados nesta execução:** {len(self.resultados_sessao)}\n",
             "---\n",
+            "## 📥 Panorama da Caixa 'Minhas Pendências'\n",
         ]
 
+        if not self.pendencias_verificadas:
+            linhas.append("*Aba 'Minhas Pendências' não foi consultada nesta execução.*\n")
+        elif not self.pendencias_usuario:
+            linhas.append("*Nenhum protocolo encontrado na caixa 'Minhas Pendências' neste momento.*\n")
+        else:
+            linhas.append("| Protocolo | Interessado | Local Atual | Dias | Situação / Assinatura | Detalhamento | Triagem |")
+            linhas.append("|---|---|---|---:|---|---|---|")
+            for p in self.pendencias_usuario:
+                prot = p.get("protocolo", "")
+                inter = (p.get("interessado", "") or "").replace("|", "/")[:45]
+                loc = (p.get("local_atual", "") or "").replace("|", "/")
+                dias = p.get("dias_no_local", "") or "-"
+                sit = (p.get("situacao_detalhada") or p.get("status_assinatura") or "").replace("|", "/")[:70]
+                det = (p.get("detalhamento") or p.get("finalidade_titulo") or "").replace("|", "/")[:55]
+                st = p.get("triagem_status", "")
+                linhas.append(f"| `{prot}` | {inter} | {loc} | {dias} | {sit} | {det} | {st} |")
+            linhas.append("")
+
+        linhas.append("---\n")
+
         if not self.resultados_sessao:
-            linhas.append("*Nenhum protocolo novo ou movimentado exigiu processamento nesta rodada.*\n")
+            linhas.append("*Nenhum protocolo novo ou movimentado exigiu geração de novo despacho nesta rodada.*\n")
         else:
             alertas = [r for r in self.resultados_sessao if r["modo"] == "ALERTA_ASSINATURA"]
             despachos = [r for r in self.resultados_sessao if r["modo"] != "ALERTA_ASSINATURA"]

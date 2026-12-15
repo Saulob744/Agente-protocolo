@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Callable, Optional
 from config.settings import settings
 from src.agent.brain import executar_loop_agente
 from src.agent.tools import criar_ferramentas_eprotocolo
@@ -14,6 +14,7 @@ def run_agent(
     modo_rapido: bool = False,
     caminho_modelo_docx: Optional[str] = None,
     pasta_relatorios: Optional[str] = None,
+    ao_atualizar_progresso: Optional[Callable[[int, int, str], None]] = None,
 ):
     """
     Executa a triagem completa do e-Protocolo:
@@ -43,6 +44,7 @@ def run_agent(
             monitor=monitor,
             analyzer=analyzer,
             gerar_docx=not modo_rapido,
+            ao_atualizar_progresso=ao_atualizar_progresso,
         )
 
         missao = (

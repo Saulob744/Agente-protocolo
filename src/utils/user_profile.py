@@ -116,6 +116,7 @@ def salvar_config_usuario(
     atribuicao_setor: str = "",
     setores_usuario: Optional[List[str]] = None,
     pasta_modelos_resposta: str = "",
+    pasta_relatorios: str = "",
 ) -> Dict[str, object]:
     pasta = _garantir_pasta_appdata()
     caminho_modelo_usuario = ""
@@ -137,6 +138,7 @@ def salvar_config_usuario(
         "SETORES_USUARIO": lista_setores,
         "ATRIBUICAO_SETOR": atribuicao_setor.strip(),
         "PASTA_MODELOS_RESPOSTA": pasta_modelos_resposta.strip(),
+        "PASTA_RELATORIOS": pasta_relatorios.strip(),
         "OLLAMA_MODEL": ollama_model.strip(),
         "OLLAMA_NUM_THREAD": int(ollama_num_thread),
         "HEADLESS": bool(headless),

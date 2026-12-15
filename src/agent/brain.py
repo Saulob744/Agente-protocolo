@@ -77,7 +77,7 @@ def consultar_ollama(historico: List[Dict[str, str]]) -> Dict[str, Any]:
             num_ctx=settings.OLLAMA_NUM_CTX,
             num_thread=settings.OLLAMA_NUM_THREAD,
             exigir_json=True,
-            timeout=300,
+            timeout=600,
         )
         logger.debug(f"[Debug Ollama <-] JSON recebido: {conteudo_bruto}")
         return extrair_json_seguro(conteudo_bruto)

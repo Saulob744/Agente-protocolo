@@ -59,24 +59,35 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
         let tipoFluxo = "GERAR_DESPACHO";
         let statusAssinatura = "Normal (sem pendências de assinatura)";
 
+        const celulaSituacao = tr.querySelector("div[id$='_situacaoFormatado']") || tr;
+        const imgSituacao = celulaSituacao.querySelector("img");
+        const situacaoDetalhada = imgSituacao
+            ? (imgSituacao.getAttribute("data-bs-original-title") || imgSituacao.getAttribute("aria-label") || imgSituacao.getAttribute("alt") || imgSituacao.getAttribute("title") || "")
+                .replace(/<br\\s*\\/?>/gi, " | ")
+                .replace(/\\s+/g, " ")
+                .trim()
+            : "";
+
+        const tdFinalidade = tr.querySelector("td[title]:not([title=''])");
+        const finalidadeTitulo = tdFinalidade ? (tdFinalidade.getAttribute("title") || "").replace(/\\s+/g, " ").trim() : "";
+
         if (verificarAssinatura) {
             const iconeConfirmar = tr.querySelector("img[src*='icon_confirmar.svg']");
+            const iconeAssinaturaOk = tr.querySelector("img[src*='icon_assinatura_realizada.svg']");
             const celulaAssinar = tr.querySelector("div[id$='_assinarFormatado']") || tr;
             const checkboxAssinar = celulaAssinar.querySelector("input[type='checkbox']:not([name='enclote'])");
 
-            if (!iconeConfirmar || checkboxAssinar) {
+            if (checkboxAssinar || (!iconeConfirmar && !iconeAssinaturaOk)) {
                 tipoFluxo = "ALERTA_ASSINATURA";
                 if (checkboxAssinar) {
                     statusAssinatura = "Aguardando SUA assinatura em despacho";
                 } else {
-                    const outrosIcones = Array.from(tr.querySelectorAll("img")).filter(
-                        img => !img.src.includes("icon_analisar") && !img.src.includes("icon_capturar") && !img.src.includes("icon_recusar")
-                    );
-                    const dicaIcone = outrosIcones
-                        .map(img => img.getAttribute("data-bs-original-title") || img.getAttribute("aria-label") || img.getAttribute("alt") || img.getAttribute("title") || "")
-                        .find(txt => txt.trim().length > 0);
-                    statusAssinatura = dicaIcone || "Pendência de assinatura em aberto (ícone diferente de confirmado)";
+                    statusAssinatura = situacaoDetalhada || "Pendência de assinatura em aberto (ícone diferente de confirmado)";
                 }
+            } else if (iconeAssinaturaOk) {
+                statusAssinatura = situacaoDetalhada || "Assinatura realizada";
+            } else if (situacaoDetalhada) {
+                statusAssinatura = situacaoDetalhada;
             }
         }
 
@@ -86,6 +97,8 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
             sem_responsavel: Boolean(iconeCapturar),
             tipo_fluxo: tipoFluxo,
             status_assinatura: statusAssinatura,
+            situacao_detalhada: situacaoDetalhada,
+            finalidade_titulo: finalidadeTitulo,
             interessado: mapaColunas["interessado"] || "",
             palavra_chave: mapaColunas["palavra-chave"] || "",
             local_atual: mapaColunas["local atual"] || mapaColunas["órgão de cadastro"] || "",
@@ -99,6 +112,10 @@ JS_EXTRAIR_TABELA_PROTOCOLOS = """
     return resultado;
 }
 """
+
+
+def _normalizar_texto_setor(txt: str) -> str:
+    return re.sub(r"[\s\-_/]+", " ", (txt or "").upper()).strip()
 
 
 class ProtocoloMonitor:
@@ -240,6 +257,93 @@ class ProtocoloMonitor:
             salvar_evidencia_debug(self.page, "erro_aba_pendencias", salvar_html=True)
             raise
 
+    def _selecionar_opcao_local(self, select_local, opcoes_disponiveis: List[Dict[str, str]], alvo: str) -> Optional[str]:
+        """Localiza a opção mais compatível em #codLocal e força a atualização do select + widget visual (Select2/Bootstrap)."""
+        alvo_norm = _normalizar_texto_setor(alvo)
+        sigla_curta_norm = _normalizar_texto_setor(alvo.split(" - ")[0].strip())
+
+        opcao_escolhida = None
+        # 1. Match exato (value ou text)
+        for opt in opcoes_disponiveis:
+            if opt["value"].strip().upper() == alvo.upper() or opt["text"].strip().upper() == alvo.upper():
+                opcao_escolhida = opt["value"]
+                break
+
+        # 2. Match normalizado exato (ex: "CTIC/DADOS" vs "CTIC - DADOS")
+        if not opcao_escolhida:
+            for opt in opcoes_disponiveis:
+                if _normalizar_texto_setor(opt["text"]) == alvo_norm or _normalizar_texto_setor(opt["value"]) == alvo_norm:
+                    opcao_escolhida = opt["value"]
+                    break
+
+        # 3. Match por sufixo/contenção (ex: "CTIC/DADOS" dentro de "SESP/CTIC/DADOS - Divisão de Dados")
+        if not opcao_escolhida and sigla_curta_norm:
+            for opt in opcoes_disponiveis:
+                txt_norm = _normalizar_texto_setor(opt["text"])
+                val_norm = _normalizar_texto_setor(opt["value"])
+                if sigla_curta_norm in txt_norm or sigla_curta_norm in val_norm:
+                    opcao_escolhida = opt["value"]
+                    break
+
+        if not opcao_escolhida:
+            return None
+
+        # Seleciona no <select> nativo (mesmo se oculto por Select2/Bootstrap-Select) e dispara eventos JS/jQuery
+        select_local.select_option(value=opcao_escolhida, force=True)
+        self.page.evaluate(
+            """(val) => {
+                const sel = document.querySelector("#codLocal");
+                if (!sel) return;
+                sel.value = val;
+                sel.dispatchEvent(new Event("change", { bubbles: true }));
+                sel.dispatchEvent(new Event("input", { bubbles: true }));
+                if (window.jQuery) {
+                    window.jQuery(sel).val(val).trigger("change");
+                }
+            }""",
+            opcao_escolhida,
+        )
+        return opcao_escolhida
+
+    def _aguardar_atualizacao_tabela_local(self, html_anterior: str):
+        """Aguarda a requisição AJAX de #botaoPesquisar concluir e atualizar #tabela_protocolos_local."""
+        self.page.wait_for_timeout(600)
+        try:
+            # Aguarda eventuais indicadores de carregamento (DataTables / BlockUI / Spinner) sumirem
+            self.page.wait_for_function(
+                """() => {
+                    const proc = document.querySelector("#tabela_protocolos_local_processing, .dataTables_processing");
+                    if (proc && getComputedStyle(proc).display !== "none" && getComputedStyle(proc).visibility !== "hidden") {
+                        return false;
+                    }
+                    const block = document.querySelector(".blockUI, .loading-overlay, #loading");
+                    if (block && getComputedStyle(block).display !== "none") {
+                        return false;
+                    }
+                    return true;
+                }""",
+                timeout=12000,
+            )
+        except Exception:
+            pass
+
+        # Aguarda o corpo da tabela mudar em relação à consulta da caixa anterior (até 5s)
+        if html_anterior:
+            try:
+                self.page.wait_for_function(
+                    """(prev) => {
+                        const tb = document.querySelector("#tabela_protocolos_local tbody");
+                        return tb && tb.innerHTML !== prev;
+                    }""",
+                    arg=html_anterior,
+                    timeout=5000,
+                )
+            except Exception:
+                # Se a nova caixa tiver exatamente o mesmo conteúdo vazio, prossegue após timeout curto
+                pass
+
+        self.page.wait_for_timeout(1200)
+
     def preparar_caixa_de_trabalho(self, setor_alvo: Optional[str] = None):
         inicio = time.perf_counter()
         alvo = (setor_alvo or settings.SETOR_PROTOCOLO).strip()
@@ -257,44 +361,35 @@ class ProtocoloMonitor:
             select_local = self.page.locator("#codLocal")
             select_local.wait_for(state="attached", timeout=10000)
 
-            valor_atual = select_local.input_value()
             opcoes_disponiveis = select_local.evaluate(
                 "el => Array.from(el.options).map(o => ({value: o.value, text: o.text.trim()}))"
             )
             logger.debug(f"[Filtro Setor] Opções em #codLocal: {opcoes_disponiveis}")
 
-            sigla_curta = alvo.split(" - ")[0].strip()
+            html_tabela_antes = self.page.evaluate(
+                "() => { const tb = document.querySelector('#tabela_protocolos_local tbody'); return tb ? tb.innerHTML : ''; }"
+            )
 
-            opcao_escolhida = None
-            for opt in opcoes_disponiveis:
-                if opt["value"] == alvo or opt["text"] == alvo:
-                    opcao_escolhida = opt["value"]
-                    break
-            if not opcao_escolhida:
-                for opt in opcoes_disponiveis:
-                    if sigla_curta and (sigla_curta in opt["text"] or sigla_curta in opt["value"]):
-                        opcao_escolhida = opt["value"]
-                        break
+            opcao_escolhida = self._selecionar_opcao_local(select_local, opcoes_disponiveis, alvo)
 
-            if opcao_escolhida and valor_atual != opcao_escolhida:
-                select_local.select_option(value=opcao_escolhida)
-                logger.info(f"[Filtro Setor] Setor alterado em #codLocal para value='{opcao_escolhida}'.")
-            elif opcao_escolhida:
-                logger.debug(f"[Filtro Setor] Setor '{opcao_escolhida}' já estava selecionado.")
+            if opcao_escolhida:
+                valor_pos = select_local.input_value()
+                logger.info(f"[Filtro Setor] Setor selecionado em #codLocal: value='{opcao_escolhida}' (confirmado='{valor_pos}').")
             else:
+                valor_atual = select_local.input_value()
                 logger.warning(
-                    f"[Filtro Setor] Alvo '{alvo}' não encontrado em #codLocal. Mantendo valor atual '{valor_atual}'."
+                    f"[Filtro Setor] Alvo '{alvo}' não encontrado em #codLocal ({[o['text'] for o in opcoes_disponiveis]}). Mantendo '{valor_atual}'."
                 )
 
             botao_pesquisar = self.page.locator("#botaoPesquisar")
             botao_pesquisar.wait_for(state="visible", timeout=10000)
+            botao_pesquisar.scroll_into_view_if_needed()
             botao_pesquisar.click()
 
-            self.page.wait_for_load_state("domcontentloaded")
-            self.page.wait_for_timeout(2500)
-            logger.debug(f"[Debug Saída] preparar_caixa_de_trabalho concluído em {time.perf_counter() - inicio:.2f}s.")
+            self._aguardar_atualizacao_tabela_local(html_tabela_antes)
+            logger.debug(f"[Debug Saída] preparar_caixa_de_trabalho({alvo}) concluído em {time.perf_counter() - inicio:.2f}s.")
         except Exception as e:
-            logger.exception(f"[ERRO DEBUG] Falha em preparar_caixa_de_trabalho: {e}")
+            logger.exception(f"[ERRO DEBUG] Falha em preparar_caixa_de_trabalho({alvo}): {e}")
             salvar_evidencia_debug(self.page, "erro_preparar_caixa_local", salvar_html=True)
             raise
 
@@ -343,11 +438,13 @@ class ProtocoloMonitor:
 
     def listar_protocolos_no_local(self, setor_alvo: Optional[str] = None) -> List[Dict[str, str]]:
         inicio = time.perf_counter()
-        logger.debug("[Debug Entrada] listar_protocolos_no_local")
+        alvo_log = setor_alvo or settings.SETOR_PROTOCOLO
+        logger.debug(f"[Debug Entrada] listar_protocolos_no_local(setor_alvo={alvo_log})")
         try:
             self.preparar_caixa_de_trabalho(setor_alvo=setor_alvo)
             if settings.DEBUG_MODE:
-                salvar_evidencia_debug(self.page, "aba_protocolos_no_local", salvar_html=True)
+                nome_ev = re.sub(r"[^A-Za-z0-9_-]", "_", str(alvo_log))
+                salvar_evidencia_debug(self.page, f"aba_protocolos_no_local_{nome_ev}", salvar_html=True)
 
             registros = self.page.evaluate(
                 JS_EXTRAIR_TABELA_PROTOCOLOS,
@@ -358,12 +455,14 @@ class ProtocoloMonitor:
                     "verificarAssinatura": False,
                 },
             )
+            for r in registros:
+                r["caixa_origem"] = alvo_log
             logger.info(
-                f"[Protocolos no Local] {len(registros)} protocolos SEM responsável encontrados em {time.perf_counter() - inicio:.2f}s."
+                f"[Protocolos no Local - {alvo_log}] {len(registros)} protocolos SEM responsável encontrados em {time.perf_counter() - inicio:.2f}s."
             )
             return registros
         except Exception as e:
-            logger.exception(f"[ERRO DEBUG] Falha em listar_protocolos_no_local: {e}")
+            logger.exception(f"[ERRO DEBUG] Falha em listar_protocolos_no_local({alvo_log}): {e}")
             salvar_evidencia_debug(self.page, "erro_aba_no_local", salvar_html=True)
             raise
 
