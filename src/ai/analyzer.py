@@ -432,12 +432,14 @@ Seja estritamente fiel aos fatos do documento."""
 
             if eh_extenso:
                 regra_tamanho = (
-                    "Processo extenso: produza 2 ou 3 itens objetivos em 'resumo_passos' "
+                    "Processo extenso: produza 3 a 5 itens bem detalhados em 'resumo_passos' "
+                    "(cada item com 2 a 4 linhas contendo órgãos envolvidos, datas, números de ofícios/contratos/folhas e fatos técnicos relevantes) "
                     "e 1 ou 2 itens em 'resposta_passos'."
                 )
             else:
                 regra_tamanho = (
-                    "Processo curto: produza 1 ou 2 itens diretos em 'resumo_passos' "
+                    "Processo curto: produza 2 ou 3 itens bem detalhados em 'resumo_passos' "
+                    "(cada item com 2 a 4 linhas contendo órgãos envolvidos, datas, números de documentos/folhas e fatos relevantes) "
                     "e exatamente 1 item consolidado em 'resposta_passos'."
                 )
 
@@ -637,7 +639,7 @@ Seja estritamente factual e nunca invente informações ausentes no documento.""
                 if isinstance(passos_brutos, str):
                     passos_brutos = [p for p in passos_brutos.splitlines() if p.strip()]
 
-                max_resumo = 3 if eh_extenso else 2
+                max_resumo = 5 if eh_extenso else 3
                 passos_limpos = []
                 for passo in passos_brutos[:max_resumo]:
                     texto_limpo = re.sub(r"^\s*(?:\d+[\.\)\-]\s*|[\-\*•]\s*)", "", str(passo).strip())

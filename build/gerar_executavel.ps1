@@ -1,34 +1,28 @@
-param(
-    [string]$PythonExe = ""
-)
-
 $ErrorActionPreference = "Stop"
-$Raiz = Split-Path -Parent $PSScriptRoot
-Set-Location $Raiz
 
-if (-not $PythonExe) {
-    if (Test-Path "$Raiz\.venv\Scripts\python.exe") {
-        $PythonExe = "$Raiz\.venv\Scripts\python.exe"
-    } else {
-        $PythonExe = "python"
-    }
+Write-Host "=== 1. Limpando pastas dist e build anteriores ===" -ForegroundColor Cyan
+Set-Location "$PSScriptRoot\.."
+if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
+if (Test-Path "build\AgenteProtocolo") { Remove-Item -Recurse -Force "build\AgenteProtocolo" }
+
+Write-Host "=== 2. Gerando AgenteProtocolo.exe via PyInstaller ===" -ForegroundColor Cyan
+pyinstaller --noconfirm "build\AgenteProtocolo.spec"
+
+Write-Host "=== 3. Gerando Instalador Windows (Inno Setup) ===" -ForegroundColor Cyan
+$innoPaths = @(
+    "${env:ProgramFiles}\Inno Setup 7\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+    "${env:LOCALAPPDATA}\Programs\Inno Setup 7\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+    "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe"
+)
+$iscc = $innoPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if ($iscc) {
+    & $iscc "build\instalador.iss"
+    Write-Host "`nCONCLUÍDO! Instalador pronto para distribuição em:" -ForegroundColor Green
+    Write-Host "dist\installer\Instalador_AgenteProtocolo.exe" -ForegroundColor Yellow
+} else {
+    Write-Warning "Executável gerado em dist\AgenteProtocolo\AgenteProtocolo.exe, mas o ISCC.exe do Inno Setup não foi encontrado."
 }
-
-Write-Host "=== Gerando executavel AgenteProtocolo.exe ===" -ForegroundColor Cyan
-
-# Verifica se PyInstaller esta disponivel no ambiente informado
-& $PythonExe -m PyInstaller --version | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "PyInstaller nao encontrado neste Python. Instale com:" -ForegroundColor Yellow
-    Write-Host "  pip install pyinstaller" -ForegroundColor White
-    exit 1
-}
-
-# Gera o pacote limpo em dist\AgenteProtocolo\AgenteProtocolo.exe
-& $PythonExe -m PyInstaller --noconfirm --clean "build\AgenteProtocolo.spec"
-
-Write-Host ""
-Write-Host "Concluido! Pacote pronto para distribuicao em:" -ForegroundColor Green
-Write-Host "  $Raiz\dist\AgenteProtocolo\AgenteProtocolo.exe" -ForegroundColor White
-Write-Host ""
-Write-Host "Para enviar a um colega, compacte a pasta 'dist\AgenteProtocolo' em .zip ou gere um instalador com Inno Setup." -ForegroundColor Gray

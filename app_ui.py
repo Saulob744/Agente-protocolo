@@ -28,6 +28,7 @@ from src.utils.ollama_client import (
 from src.utils.user_profile import (
     carregar_config_usuario,
     carregar_credenciais_seguras,
+    obter_pasta_recurso,
     perfil_usuario_configurado,
     salvar_config_usuario,
     salvar_credenciais_seguras,
@@ -36,6 +37,11 @@ from src.utils.user_profile import (
 logger = get_logger(__name__)
 
 APP_NAME = "AgenteProtocolo"
+if os.name == "nt":
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SESP.CTIC.AgenteProtocolo")
+    except Exception:
+        pass
 REG_RUN_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 TASK_24H_NAME = "AgenteProtocolo_Lembrete24h"
 INTERVALO_INATIVIDADE_HORAS = 24
@@ -236,6 +242,15 @@ class AgenteProtocoloApp:
         self.root.title("Agente de Triagem — e-Protocolo PR")
         self.root.resizable(False, False)
         self.root.configure(bg="#F4F6F9")
+        try:
+            ico = obter_pasta_recurso(os.path.join("assets", "agente_protocolo.ico"))
+            if os.path.exists(ico):
+                self.root.iconbitmap(default=ico)
+                from PIL import Image, ImageTk
+                self._icone_app = ImageTk.PhotoImage(Image.open(ico))
+                self.root.iconphoto(True, self._icone_app)
+        except Exception:
+            pass
 
         self.style = ttk.Style()
         try:

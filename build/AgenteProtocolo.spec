@@ -1,60 +1,54 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all
 
+block_cipher = None
+
+# Coleta recursos do playwright e docx caso necessário
 datas = [
-    ("../templates/despacho_modelo padrao.docx", "templates"),
     ("../templates/base_conhecimento_limpa.json", "templates"),
+    ("../templates/despacho_modelo.docx", "templates"),
+    ("../assets/agente_protocolo.ico", "assets"),
     ("../src/agent/system_prompt.md", "src/agent"),
-]
-binaries = []
-hiddenimports = [
-    "pydantic_settings",
-    "dotenv",
-    "docxtpl",
-    "docx",
-    "pdfplumber",
-    "playwright",
+    ("../Modelfile_8b", "."),
 ]
 
-for pkg in ("playwright", "docxtpl", "pdfplumber", "pydantic_settings"):
-    tmp_ret = collect_all(pkg)
-    datas += tmp_ret[0]
-    binaries += tmp_ret[1]
-    hiddenimports += tmp_ret[2]
+hiddenimports = [
+    "win32timezone",
+    "win32crypt",
+    "pywintypes",
+    "pydantic",
+    "pydantic_settings",
+    "docx",
+    "pypdf",
+    "fitz",
+    "playwright",
+    "playwright.sync_api",
+]
 
 a = Analysis(
     ["../app_ui.py"],
     pathex=[".."],
-    binaries=binaries,
+    binaries=[],
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
-        "langchain",
-        "langchain_community",
-        "torch",
-        "torchvision",
-        "torchaudio",
-        "transformers",
-        "tensorflow",
-        "onnxruntime",
-        "scipy",
-        "pandas",
-        "numpy",
-        "cv2",
-        "pyarrow",
-        "openpyxl",
-        "sqlalchemy",
-        "matplotlib",
-        "IPython",
-        "jupyter",
+        "agente_gran",
+        "agente_gran_completo",
+        "analisar_html",
+        "analisar_questao",
+        "extrair_html",
     ],
+    win_no_prefer_redirects=False,
+    win_private_assemblies=False,
+    cipher=block_cipher,
     noarchive=False,
 )
 
-pyz = PYZ(a.pure)
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 exe = EXE(
     pyz,
@@ -67,12 +61,14 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
+    icon="../assets/agente_protocolo.ico",
     disable_windowed_traceback=False,
 )
 
 coll = COLLECT(
     exe,
     a.binaries,
+    a.zipfiles,
     a.datas,
     strip=False,
     upx=True,
